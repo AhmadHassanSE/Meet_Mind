@@ -271,3 +271,7 @@ AI-assisted (Claude Code) on `feat/mid1-gaps`:
 - **BERT target.** Authoritative status in `BERT.md`: 0.73 not reached (test macro F1 0.527). Ready-to-adapt report passages in `docs/mid1-report-notes.md` (the report itself was not edited).
 
 Verified: 358 backend tests passed; `npm run build`; all eight browser smokes passed, including the new `smoke-summary-ui` (real backend on a scratch database, real Ollama).
+
+## 29 November 2026 - Jira projects per meeting
+
+AI-assisted (Claude Code) on `feat/jira-projects`, from `feat/mid1-gaps`. Addresses the proposal panel's question about several projects at once. An admin now chooses which Jira projects MeetMind may use (listed from the connected site, each checked before saving) and sets a default. Each meeting's organizer picks one of those projects on the People tab; meetings without a choice use the default. The ticket draft fixes its project, which is part of the approved content. Removing a project blocks new drafts for meetings that use it and stops unsent approved tickets for it. An optional policy rule `allow jira_project KEY` limits projects further. Changes are audited. Verified: 363 backend tests passed (5 new Jira project tests against a simulated Jira); `npm run build`; a browser check against a scratch backend with a stand-in Jira connection confirmed the admin project list, the organizer picker (choice saved and shown) and no horizontal overflow at 390 px. **Not covered:** a live run against the team's Jira site with a second project.

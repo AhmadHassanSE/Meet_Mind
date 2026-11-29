@@ -402,7 +402,7 @@ def delete_meeting(meeting_id: str, user: User = Depends(auth.current_user)):
     with connect() as connection:
         connection.execute('BEGIN IMMEDIATE')
         auth.require_organize(connection, meeting_id, user)
-        for table in ('artifacts', 'meeting_members', 'assignments', 'workflows'):
+        for table in ('artifacts', 'meeting_members', 'assignments', 'workflows', 'meeting_jira_projects'):
             connection.execute(f'DELETE FROM {table} WHERE meeting_id=?', (meeting_id,))
         connection.execute('DELETE FROM meetings WHERE id=?', (meeting_id,))
         auth.audit(connection, user, 'meeting_deleted', meeting_id)

@@ -1,9 +1,11 @@
 """Jira Cloud connector: workspace site connection, user mapping and issue creation.
 
-An admin connects one Jira Cloud site with an API token (encrypted at rest) and a
-default project. MeetMind users are mapped to Jira accounts by email. A ticket draft
-fixes its project and assignee when it is created; the assignee is the human-linked
-owner's Jira account, never chosen by the model. Issues are created only through
+An admin connects one Jira Cloud site with an API token (encrypted at rest), chooses
+which of its projects MeetMind may use and sets a default. Each meeting's organizer
+picks one of those projects for the meeting; meetings without a choice use the
+default. MeetMind users are mapped to Jira accounts by email. A ticket draft fixes its
+project and assignee when it is created; the assignee is the human-linked owner's Jira
+account. People choose the project and assignee; the model never does. Issues are created only through
 ``artifacts.Service.deliver``, so an approved ticket is created at most once.
 """
 import asyncio
@@ -19,7 +21,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .. import auth, vault
 
 SCHEMA = ['CREATE TABLE IF NOT EXISTS jira_users (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, '
-          'display_name TEXT, synced_at TEXT NOT NULL)']
+          'display_name TEXT, synced_at TEXT NOT NULL)',
+          'CREATE TABLE IF NOT EXISTS meeting_jira_projects (meeting_id TEXT PRIMARY KEY, project_key TEXT NOT NULL, '
+          'set_by TEXT, set_at TEXT NOT NULL)']
+PROJECT_KEY = re.compile(r'[A-Z][A-Z0-9_]{0,19}')
+MAX_PROJECTS = 30
 WORKSPACE = 'workspace'
 ATTEMPTS = 3
 
@@ -42,9 +48,49 @@ class SiteInput(BaseModel):
     @field_validator('project_key')
     @classmethod
     def key(cls, value):
-        if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,19}', value.upper()):
-            raise ValueError('Project key is letters and digits, like MEET')
-        return value.upper()
+        return project_key(value)
+
+
+def project_key(value):
+    if not PROJECT_KEY.fullmatch(value.strip().upper()):
+        raise ValueError('Project key is letters and digits, like MEET')
+    return value.strip().upper()
+
+
+class ProjectsInput(BaseModel):
+    """The admin's list of Jira projects MeetMind may use, and the default one."""
+    model_config = ConfigDict(extra='forbid')
+    project_keys: list[str] = Field(min_length=1, max_length=MAX_PROJECTS)
+    default_key: str
+
+    @field_validator('project_keys')
+    @classmethod
+    def keys(cls, values):
+        keys = [project_key(v) for v in values]
+        if len(set(keys)) != len(keys):
+            raise ValueError('Each project can be listed once')
+        return keys
+
+    @field_validator('default_key')
+    @classmethod
+    def default(cls, value):
+        return project_key(value)
+
+
+class MeetingProjectInput(BaseModel):
+    """An organizer's choice for one meeting; null goes back to the workspace default."""
+    model_config = ConfigDict(extra='forbid')
+    project_key: str | None = None
+
+    @field_validator('project_key')
+    @classmethod
+    def key(cls, value):
+        return None if value in (None, '') else project_key(value)
+
+
+def allowed_projects(site):
+    """Projects the admin allowed. Sites connected before project lists existed allow only their default."""
+    return site.get('projects') or [{'key': site['project_key'], 'name': site['project_key']}]
 
 
 def document(text):
@@ -80,7 +126,11 @@ class Jira:
                 'SELECT j.user_id, j.account_id, j.display_name, u.email, u.name FROM jira_users j '
                 'JOIN users u ON u.id=j.user_id ORDER BY u.name')]
         return {'connected': bool(site), 'base_url': site and site['base_url'], 'project_key': site and site['project_key'],
-                'account': site and site['account'], 'mapped_users': mapped}
+                'projects': allowed_projects(site) if site else [], 'account': site and site['account'], 'mapped_users': mapped}
+
+    def save_site(self, connection, site):
+        connection.execute("UPDATE integrations SET secret=? WHERE user_id=? AND provider='jira'",
+                           (vault.seal({k: v for k, v in site.items() if k != 'account'}, self.key_path), WORKSPACE))
 
     async def connect_site(self, data, admin):
         site = data.model_dump()
@@ -94,6 +144,7 @@ class Jira:
                 raise HTTPException(422, f'Project {data.project_key} was not found or is not visible to this account')
             project.raise_for_status()
         account = me.json().get('displayName') or data.email
+        site['projects'] = [{'key': data.project_key, 'name': project.json().get('name') or data.project_key}]
         with self.connect() as c:
             c.execute('INSERT OR REPLACE INTO integrations VALUES (?,?,?,?,?)',
                       (WORKSPACE, 'jira', account, vault.seal(site, self.key_path), datetime.now(timezone.utc).isoformat()))
@@ -129,14 +180,97 @@ class Jira:
             c.execute('DELETE FROM jira_users')
             auth.audit(c, admin, 'jira_disconnected', WORKSPACE)
 
+    async def available_projects(self):
+        """Every project the connected account can see, for the admin's picker."""
+        site = self.site()
+        if not site:
+            raise HTTPException(409, 'Connect Jira first')
+        found, start = [], 0
+        async with self.client(site) as client:
+            while len(found) < 500:
+                response = await client.get('/rest/api/3/project/search', params={'startAt': start, 'maxResults': 50})
+                if not response.is_success:
+                    raise HTTPException(502, f'Jira did not list projects ({response.status_code})')
+                page = response.json()
+                found += [{'key': p['key'], 'name': p.get('name') or p['key']} for p in page.get('values', [])]
+                if page.get('isLast', True) or not page.get('values'):
+                    break
+                start += len(page['values'])
+        return {'projects': found}
+
+    async def set_projects(self, data, admin):
+        """Replace the allowed project list; each key is checked against Jira before saving."""
+        site = self.site()
+        if not site:
+            raise HTTPException(409, 'Connect Jira first')
+        if data.default_key not in data.project_keys:
+            raise HTTPException(422, 'The default project must be one of the allowed projects')
+        projects = []
+        async with self.client(site) as client:
+            for key in data.project_keys:
+                response = await client.get(f'/rest/api/3/project/{key}')
+                if response.status_code == 404:
+                    raise HTTPException(422, f'Project {key} was not found or is not visible to this account')
+                response.raise_for_status()
+                projects.append({'key': key, 'name': response.json().get('name') or key})
+        before = [p['key'] for p in allowed_projects(site)]
+        site.update(projects=projects, project_key=data.default_key)
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            self.save_site(c, site)
+            auth.audit(c, admin, 'jira_projects_updated', WORKSPACE,
+                       {'before': before, 'after': data.project_keys, 'default': data.default_key})
+        return self.status()
+
+    def meeting_project(self, connection, meeting_id, user):
+        """What the meeting page shows: the organizer's choice, the project tickets will use, and the options."""
+        access = auth.require_view(connection, meeting_id, user)
+        site = self.site(connection)
+        row = connection.execute('SELECT project_key, set_at FROM meeting_jira_projects WHERE meeting_id=?',
+                                 (meeting_id,)).fetchone()
+        chosen = row['project_key'] if row else None
+        projects = allowed_projects(site) if site else []
+        keys = [p['key'] for p in projects]
+        if chosen:
+            effective = chosen if chosen in keys else None
+        else:
+            effective = site['project_key'] if site else None
+        return {'connected': bool(site), 'project_key': chosen, 'default_key': site['project_key'] if site else None,
+                'effective_key': effective, 'chosen_not_allowed': bool(chosen and chosen not in keys),
+                'projects': projects, 'can_change': access['can_organize'], 'set_at': row['set_at'] if row else None}
+
+    def set_meeting_project(self, meeting_id, data, user):
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            auth.require_organize(c, meeting_id, user)
+            site = self.site(c)
+            if not site:
+                raise HTTPException(409, 'Jira is not connected. An admin connects it under Admin → Jira.')
+            before = c.execute('SELECT project_key FROM meeting_jira_projects WHERE meeting_id=?', (meeting_id,)).fetchone()
+            if data.project_key is None:
+                c.execute('DELETE FROM meeting_jira_projects WHERE meeting_id=?', (meeting_id,))
+            else:
+                if data.project_key not in [p['key'] for p in allowed_projects(site)]:
+                    raise HTTPException(422, f'Project {data.project_key} is not in the list an admin allowed')
+                c.execute('INSERT OR REPLACE INTO meeting_jira_projects VALUES (?,?,?,?)',
+                          (meeting_id, data.project_key, user.id, datetime.now(timezone.utc).isoformat()))
+            auth.audit(c, user, 'meeting_jira_project_set', meeting_id,
+                       {'before': before['project_key'] if before else None, 'after': data.project_key})
+            return self.meeting_project(c, meeting_id, user)
+
     def ticket_context(self, connection, meeting_id, item):
         """Fields fixed when a ticket draft is created; part of what gets approved."""
         site = self.site(connection)
         if not site:
             raise HTTPException(409, 'Jira is not connected. An admin connects it under Admin → Jira.')
+        row = connection.execute('SELECT project_key FROM meeting_jira_projects WHERE meeting_id=?', (meeting_id,)).fetchone()
+        project = row['project_key'] if row else site['project_key']
+        if project not in [p['key'] for p in allowed_projects(site)]:
+            raise HTTPException(409, f"This meeting's Jira project {project} is no longer allowed. "
+                                     'The organizer must choose another project on the People tab.')
         owner = auth.assignee(connection, meeting_id, item['id'])
         mapped = owner and connection.execute('SELECT j.account_id, j.display_name FROM jira_users j WHERE j.user_id=?', (owner,)).fetchone()
-        return {'site': site['base_url'], 'project_key': site['project_key'], 'assignee_user_id': owner,
+        return {'site': site['base_url'], 'project_key': project, 'assignee_user_id': owner,
                 'assignee_account_id': mapped['account_id'] if mapped else None,
                 'assignee_name': mapped['display_name'] if mapped else None}
 
@@ -145,8 +279,9 @@ class Jira:
         site, fixed = self.site(), draft['jira']
         if not site:
             return {'status': 'not_configured', 'detail': 'Jira is not connected; no issue was created.'}
-        if site['base_url'] != fixed['site'] or site['project_key'] != fixed['project_key']:
-            return {'status': 'failed', 'detail': 'The Jira site or project changed after approval; create a new draft. No issue was created.'}
+        if site['base_url'] != fixed['site'] or fixed['project_key'] not in [p['key'] for p in allowed_projects(site)]:
+            return {'status': 'failed', 'detail': f"The Jira site or project changed after approval ({fixed['project_key']} is "
+                                                  'no longer allowed or the site differs); create a new draft. No issue was created.'}
         fields = {'project': {'key': fixed['project_key']}, 'summary': draft['subject'], 'issuetype': {'name': 'Task'},
                   'description': document(draft['body'])}
         if fixed.get('assignee_account_id'):
@@ -175,22 +310,39 @@ class Jira:
 
 
 def build_router(jira):
-    router = APIRouter(prefix='/api/integrations/jira')
+    router = APIRouter(prefix='/api')
 
-    @router.get('')
+    @router.get('/integrations/jira')
     def status(user: auth.User = Depends(auth.current_user)):
         return jira.status()
 
-    @router.post('')
+    @router.post('/integrations/jira')
     async def connect(data: SiteInput, admin: auth.User = Depends(auth.admin_user)):
         return await jira.connect_site(data, admin)
 
-    @router.post('/sync-users')
+    @router.post('/integrations/jira/sync-users')
     async def sync(admin: auth.User = Depends(auth.admin_user)):
         return await jira.sync_users(admin)
 
-    @router.delete('', status_code=204)
+    @router.get('/integrations/jira/available-projects')
+    async def available(admin: auth.User = Depends(auth.admin_user)):
+        return await jira.available_projects()
+
+    @router.put('/integrations/jira/projects')
+    async def projects(data: ProjectsInput, admin: auth.User = Depends(auth.admin_user)):
+        return await jira.set_projects(data, admin)
+
+    @router.delete('/integrations/jira', status_code=204)
     def disconnect(admin: auth.User = Depends(auth.admin_user)):
         jira.disconnect(admin)
+
+    @router.get('/meetings/{meeting_id}/jira-project')
+    def meeting_project(meeting_id: str, user: auth.User = Depends(auth.current_user)):
+        with jira.connect() as c:
+            return jira.meeting_project(c, meeting_id, user)
+
+    @router.put('/meetings/{meeting_id}/jira-project')
+    def set_meeting_project(meeting_id: str, data: MeetingProjectInput, user: auth.User = Depends(auth.current_user)):
+        return jira.set_meeting_project(meeting_id, data, user)
 
     return router

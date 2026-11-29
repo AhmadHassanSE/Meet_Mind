@@ -14,7 +14,7 @@ import { AuthScreen } from './Auth';
 import { Account } from './Account';
 import { Admin } from './Admin';
 import { NextStep } from './WorkflowPanel';
-import { ConfidentialSetting, MeetingSummary, type SummaryData } from './MeetingSummary';
+import { ConfidentialSetting, JiraProjectSetting, MeetingSummary, type SummaryData } from './MeetingSummary';
 import { DetailsContext, Logo, Ring, speakerTone, useDetails, useDetailsSetting, useIndicator } from './ui';
 import { api, useRoute, SIGNED_OUT, type Access, type DirectoryUser, type Me } from './api';
 
@@ -298,7 +298,7 @@ function MeetingPage({ meeting, health, busy, directory, navigate, run, onReview
             <div className="utterance"><small className="mint">{details ? `#${s.id} · ` : ''}{s.speaker || 'Unknown speaker'}{s.start != null ? ` · ${details ? `${s.start.toFixed(1)}s – ${s.end?.toFixed(1)}s` : clock(s.start)}` : ''}</small><p dir="auto">{s.text}</p>
               {details && s.parent_source_id != null && <details><summary>Source turn #{s.parent_source_id}</summary><p>{meeting.source_segments?.find(parent => parent.id === s.parent_source_id)?.text}</p><small className="muted">Characters {s.source_start}–{s.source_end}</small></details>}</div></article>)}</section>
       </>}
-      {tab === 'people' && <ConfidentialSetting meetingId={meeting.id} confidential={Boolean(meeting.confidential)} canOrganize={Boolean(access?.can_organize)} onChanged={onChanged}/>}
+      {tab === 'people' && <><ConfidentialSetting meetingId={meeting.id} confidential={Boolean(meeting.confidential)} canOrganize={Boolean(access?.can_organize)} onChanged={onChanged}/><JiraProjectSetting meetingId={meeting.id}/></>}
       {tab === 'people' && <MeetingMembers meetingId={meeting.id} canOrganize={Boolean(access?.can_organize)} directory={directory} onDeleted={() => { void refresh(); navigate('/'); }}/>}
       {tab === 'details' && <>
         <section className="panel bert-summary"><div className="row"><div><h2>BERT dialogue analysis</h2><p className="muted">{health.bert.status}{health.bert.stage ? ` · ${health.bert.stage}` : ''}</p></div>{access?.can_organize && <button className="primary" disabled={busy !== null} onClick={() => void run('bert', 'classify')}>{busy === 'bert' ? 'Processing locally…' : 'Analyze with BERT'}<Cpu size={17} aria-hidden="true"/></button>}</div>

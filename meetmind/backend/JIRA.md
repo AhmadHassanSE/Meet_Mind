@@ -11,24 +11,31 @@ An approved commitment can become a **Jira Cloud task**. It follows the same pat
    - the default **project key**.
 
    MeetMind checks the token (`/rest/api/3/myself`) and the project before saving. The token is encrypted at rest and never returned.
-2. **Match users by email.** Each active MeetMind user is mapped to the Jira account with the same email, but only when exactly one account matches. Unmatched users stay unassigned. A person can re-run the match at any time.
-3. **Draft a ticket**, either from a follow-up in the meeting workflow (tick *Jira ticket*) or from **Follow-up drafts** (choose *Jira ticket*).
+   Then, under **Projects organizers can use → Change projects**, the admin ticks the Jira projects MeetMind may use (listed from the site) and picks the default. Each key is checked against Jira before saving.
+2. **The organizer picks the meeting's project.** On the meeting's **People** tab, the organizer chooses one of the admin's projects. Meetings without a choice use the default. Other people see the choice but cannot change it. Every change is audited (`jira_projects_updated`, `meeting_jira_project_set`).
+3. **Match users by email.** Each active MeetMind user is mapped to the Jira account with the same email, but only when exactly one account matches. Unmatched users stay unassigned. A person can re-run the match at any time.
+4. **Draft a ticket**, either from a follow-up in the meeting workflow (tick *Jira ticket*) or from **Follow-up drafts** (choose *Jira ticket*).
    - Ollama writes the summary and description (`draft_ticket → validate_ticket` LangGraph nodes).
-   - **The project and the assignee are fixed when the draft is created.** The assignee is the Jira account of the item's human-linked owner; the model never chooses it.
-   - These fields are part of the approved content hash, so changing the owner invalidates the draft.
-4. **Approval** follows the policy. The policy must contain `allow channel jira`, otherwise approval is blocked. The approver is normally the item owner.
-5. **Execution** happens from the workflow or with **Create issue now**:
+   - **The project and the assignee are fixed when the draft is created.** The project is the meeting's project (or the default); the assignee is the Jira account of the item's human-linked owner. People choose both; the model never does.
+   - These fields are part of the approved content hash, so changing the owner invalidates the draft. Changing the meeting's project applies to new drafts only.
+   - If the meeting's project was removed from the admin's list, drafting is refused until the organizer picks another project.
+5. **Approval** follows the policy. The policy must contain `allow channel jira`, otherwise approval is blocked. An optional `allow jira_project KEY` rule (one per project) further limits which projects tickets may use. The approver is normally the item owner.
+6. **Execution** happens from the workflow or with **Create issue now**:
    - MeetMind creates the issue (`POST /rest/api/3/issue`, issue type *Task*, description in Atlassian Document Format) and stores the issue key and link.
    - A repeated request returns the same issue; no second issue is created.
    - Temporary errors (429 and 5xx) are retried up to 3 times. Other errors are reported with Jira's message.
-   - If the site or project changed after approval, nothing is created and the draft must be re-drafted.
+   - If the site changed, or the draft's project is no longer in the admin's list, nothing is created and the draft must be re-drafted.
 
 ## API
 
 | Route | Who |
 |---|---|
 | `GET /api/integrations/jira` | Signed-in users (status and user mapping; no secrets) |
-| `POST /api/integrations/jira` | Admin: `{base_url, email, api_token, project_key}` |
+| `POST /api/integrations/jira` | Admin: `{base_url, email, api_token, project_key}` (the default project) |
+| `GET /api/integrations/jira/available-projects` | Admin: every project the connected account can see |
+| `PUT /api/integrations/jira/projects` | Admin: `{project_keys: [...], default_key}` |
+| `GET /api/meetings/{id}/jira-project` | Anyone who can view the meeting: choice, project in use, options |
+| `PUT /api/meetings/{id}/jira-project` | Meeting organizer: `{project_key}` from the admin's list, or `null` for the default |
 | `POST /api/integrations/jira/sync-users` | Admin |
 | `DELETE /api/integrations/jira` | Admin |
 | `POST /api/meetings/{id}/artifacts` with `"channel": "jira"` | Meeting organizer or item owner |

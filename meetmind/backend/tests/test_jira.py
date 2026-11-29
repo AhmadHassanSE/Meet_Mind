@@ -11,6 +11,7 @@ from test_auth import CSRF, app_db, assign, meeting_with_item, team  # noqa: F40
 pytestmark = pytest.mark.real_auth
 SITE = {'base_url': 'https://meetmind-team.atlassian.net', 'email': 'admin@example.com',
         'api_token': 'jira-token-secret', 'project_key': 'meet'}
+PROJECTS = {'MEET': 'MeetMind', 'WEB': 'Website', 'APP': 'Mobile app'}
 
 
 class FakeJira:
@@ -25,8 +26,11 @@ class FakeJira:
         if path == '/rest/api/3/myself':
             user, token = base64.b64decode(request.headers['Authorization'][6:]).decode().split(':', 1)
             return httpx.Response(200 if token == 'jira-token-secret' else 401, json={'displayName': 'MeetMind Bot'})
-        if path == '/rest/api/3/project/MEET':
-            return httpx.Response(200, json={'key': 'MEET'})
+        if path == '/rest/api/3/project/search':
+            return httpx.Response(200, json={'isLast': True, 'values': [{'key': k, 'name': n} for k, n in PROJECTS.items()]})
+        if path.startswith('/rest/api/3/project/') and path.rsplit('/', 1)[1] in PROJECTS:
+            key = path.rsplit('/', 1)[1]
+            return httpx.Response(200, json={'key': key, 'name': PROJECTS[key]})
         if path.startswith('/rest/api/3/project/'):
             return httpx.Response(404, json={})
         if path == '/rest/api/3/user/search':
@@ -181,3 +185,86 @@ def test_workflow_can_create_a_ticket_follow_up(team, jira, monkeypatch):
                 break
             time.sleep(.02)
     assert state['deliveries'][draft_id]['issue_key'] == 'MEET-1' and len(jira.issues) == 1
+
+
+def allow_projects(admin, keys, default):
+    return admin.put('/api/integrations/jira/projects', json={'project_keys': keys, 'default_key': default})
+
+
+def test_admin_chooses_the_allowed_projects_and_default(team, jira):
+    admin = connected(team)
+    sara, _ = team['sara']
+    assert admin.get('/api/integrations/jira').json()['projects'] == [{'key': 'MEET', 'name': 'MeetMind'}]
+    assert sara.get('/api/integrations/jira/available-projects').status_code == 403
+    assert [p['key'] for p in admin.get('/api/integrations/jira/available-projects').json()['projects']] == ['MEET', 'WEB', 'APP']
+    assert sara.put('/api/integrations/jira/projects', json={'project_keys': ['MEET'], 'default_key': 'MEET'}).status_code == 403
+    assert allow_projects(admin, ['MEET', 'WEB'], 'APP').status_code == 422  # default must be allowed
+    assert allow_projects(admin, ['MEET', 'NOPE'], 'MEET').status_code == 422  # not on the site
+    assert allow_projects(admin, ['MEET', 'MEET'], 'MEET').status_code == 422
+    status = allow_projects(admin, ['meet', 'web'], 'web').json()
+    assert status['projects'] == [{'key': 'MEET', 'name': 'MeetMind'}, {'key': 'WEB', 'name': 'Website'}]
+    assert status['project_key'] == 'WEB' and 'jira-token-secret' not in json.dumps(status)
+    assert any(e['action'] == 'jira_projects_updated' for e in admin.get('/api/admin/audit').json())
+
+
+def test_organizer_picks_the_meeting_project_and_the_ticket_uses_it(team, jira):
+    admin = connected(team)
+    sara, sara_user = team['sara']
+    allow_projects(admin, ['MEET', 'WEB'], 'MEET')
+    meeting_id = meeting_with_item(admin)
+    assign(admin, meeting_id, sara_user['id'])
+    shown = admin.get(f'/api/meetings/{meeting_id}/jira-project').json()
+    assert shown['project_key'] is None and shown['effective_key'] == 'MEET' and shown['can_change']
+    # Sara owns an item, so she can see the choice but not change it.
+    assert sara.get(f'/api/meetings/{meeting_id}/jira-project').json()['can_change'] is False
+    assert sara.put(f'/api/meetings/{meeting_id}/jira-project', json={'project_key': 'WEB'}).status_code == 403
+    assert admin.put(f'/api/meetings/{meeting_id}/jira-project', json={'project_key': 'APP'}).status_code == 422
+    chosen = admin.put(f'/api/meetings/{meeting_id}/jira-project', json={'project_key': 'WEB'}).json()
+    assert chosen['project_key'] == 'WEB' and chosen['effective_key'] == 'WEB'
+    record = ticket(admin, meeting_id).json()
+    assert record['jira']['project_key'] == 'WEB'
+    sara.post(f"/api/artifacts/{record['id']}/review", json={'revision': 1, 'decision': 'approved'})
+    assert sara.post(f"/api/artifacts/{record['id']}/send").json()['delivery']['status'] == 'sent'
+    assert jira.issues[0]['project'] == {'key': 'WEB'}
+    assert any(e['action'] == 'meeting_jira_project_set' for e in admin.get('/api/admin/audit').json())
+
+
+def test_a_removed_project_blocks_new_tickets_and_unsent_approvals(team, jira):
+    admin = connected(team)
+    allow_projects(admin, ['MEET', 'WEB'], 'MEET')
+    meeting_id = meeting_with_item(admin)
+    admin.put(f'/api/meetings/{meeting_id}/jira-project', json={'project_key': 'WEB'})
+    record = ticket(admin, meeting_id).json()
+    admin.post(f"/api/artifacts/{record['id']}/review", json={'revision': 1, 'decision': 'approved'})
+    allow_projects(admin, ['MEET'], 'MEET')
+    blocked = admin.post(f"/api/artifacts/{record['id']}/send").json()['delivery']
+    assert blocked['status'] == 'failed' and 'WEB' in blocked['detail'] and jira.issues == []
+    shown = admin.get(f'/api/meetings/{meeting_id}/jira-project').json()
+    assert shown['chosen_not_allowed'] and shown['effective_key'] is None
+    refused = ticket(admin, meeting_id, key='jira-key-0002')
+    assert refused.status_code == 409 and 'no longer allowed' in refused.json()['detail']
+    reset = admin.put(f'/api/meetings/{meeting_id}/jira-project', json={'project_key': None}).json()
+    assert reset['effective_key'] == 'MEET'
+    assert ticket(admin, meeting_id, key='jira-key-0003').json()['jira']['project_key'] == 'MEET'
+
+
+def test_policy_can_restrict_jira_projects(team, jira, app_db):
+    admin = connected(team)
+    allow_projects(admin, ['MEET', 'WEB'], 'MEET')
+    meeting_id = meeting_with_item(admin)
+    admin.put(f'/api/meetings/{meeting_id}/jira-project', json={'project_key': 'WEB'})
+    record = ticket(admin, meeting_id).json()
+    (app_db / 'policy.txt').write_text('allow channel jira\nallow jira_project meet\nrequire approved_commitment\n'
+                                       'require explicit_recipients\nrequire human_approval\n')
+    blocked = admin.post(f"/api/artifacts/{record['id']}/review", json={'revision': 1, 'decision': 'approved'})
+    assert blocked.status_code == 409 and 'Jira project WEB is not permitted' in blocked.json()['detail']
+
+
+def test_deleting_a_meeting_removes_its_project_choice(team, jira):
+    admin = connected(team)
+    allow_projects(admin, ['MEET', 'WEB'], 'MEET')
+    meeting_id = meeting_with_item(admin)
+    admin.put(f'/api/meetings/{meeting_id}/jira-project', json={'project_key': 'WEB'})
+    assert admin.delete(f'/api/meetings/{meeting_id}').status_code in {200, 204}
+    with main.connect() as c:
+        assert c.execute('SELECT COUNT(*) FROM meeting_jira_projects').fetchone()[0] == 0

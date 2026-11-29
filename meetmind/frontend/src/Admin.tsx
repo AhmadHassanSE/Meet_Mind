@@ -3,7 +3,8 @@ import { api, type Me } from './api';
 
 type UserRow = { id: string; email: string; name: string; role: 'member' | 'organizer'; is_admin: boolean; active: boolean; created_at: string };
 type RoleRequest = { id: string; user_id: string; name: string; email: string; reason: string; status: string; created_at: string; note: string | null };
-type JiraStatus = { connected: boolean; base_url: string | null; project_key: string | null; account: string | null;
+type JiraProject = { key: string; name: string };
+type JiraStatus = { connected: boolean; base_url: string | null; project_key: string | null; account: string | null; projects: JiraProject[];
   mapped_users: { user_id: string; name: string; email: string; account_id: string; display_name: string | null }[] };
 type AuditEntry = { id: string; at: string; action: string; actor_email: string | null; target: string | null; detail: unknown };
 type AdminMeeting = { id: string; title: string; created_at: string | null; organizers: { id: string; name: string; email: string }[];
@@ -84,15 +85,16 @@ export function Admin({ me }: { me: Me }) {
     </section>}
     {tab === 'jira' && <section className="panel form"><h2>Jira Cloud</h2>
       <p className="muted">Approved follow-ups can become Jira tasks. The assignee is the meeting item's linked owner, matched to a Jira account by email. The model never chooses it. Each approved ticket is created once.</p>
-      {jira?.connected ? <><p>Connected to <strong>{jira.base_url}</strong>, project <strong>{jira.project_key}</strong>, as {jira.account}.</p>
+      {jira?.connected ? <><p>Connected to <strong>{jira.base_url}</strong> as {jira.account}. Default project <strong>{jira.project_key}</strong>.</p>
         <div className="review-controls"><button disabled={busy} onClick={() => void run(() => api('/integrations/jira/sync-users', 'POST'), 'Jira users matched by email.')}>Match users by email</button>
           <button disabled={busy} onClick={() => void run(() => api('/integrations/jira', 'DELETE'), 'Jira disconnected.')}>Disconnect</button></div>
+        <JiraProjects status={jira} busy={busy} run={run}/>
         <h3>Mapped users ({jira.mapped_users.length})</h3>{jira.mapped_users.length ? jira.mapped_users.map(u => <p key={u.user_id} className="audit-row">{u.name} ({u.email}) → {u.display_name || u.account_id}</p>) : <p className="muted">No users matched yet. Users without exactly one Jira account with the same email stay unassigned.</p>}</>
         : <form className="form new-user" onSubmit={e => { e.preventDefault(); void run(async () => { await api('/integrations/jira', 'POST', site); setSite({ ...site, api_token: '' }); }, 'Jira connected.'); }}>
           <div className="row"><input aria-label="Jira site" placeholder="https://your-team.atlassian.net" required value={site.base_url} onChange={e => setSite({ ...site, base_url: e.target.value })}/>
             <input aria-label="Jira account email" placeholder="Atlassian account email" type="email" required value={site.email} onChange={e => setSite({ ...site, email: e.target.value })}/>
             <input aria-label="Jira API token" placeholder="API token" type="password" required value={site.api_token} onChange={e => setSite({ ...site, api_token: e.target.value })}/>
-            <input aria-label="Jira project key" placeholder="Project key, e.g. MEET" required value={site.project_key} onChange={e => setSite({ ...site, project_key: e.target.value })}/>
+            <input aria-label="Jira project key" placeholder="Default project key, e.g. MEET" required value={site.project_key} onChange={e => setSite({ ...site, project_key: e.target.value })}/>
             <button className="primary" disabled={busy}>Connect</button></div>
           <small className="muted">Create the token at id.atlassian.com → Security → API tokens. It is stored encrypted and never shown again.</small></form>}
     </section>}
@@ -100,4 +102,41 @@ export function Admin({ me }: { me: Me }) {
       <label className="check"><input type="checkbox" checked={signupOpen} disabled={busy} onChange={e => void run(() => api('/admin/settings', 'PATCH', { signup_open: e.target.checked }), 'Settings saved.')}/> Allow anyone who can reach this server to create a member account</label>
       <p className="muted">When closed, admins create accounts under Users.</p></section>}
   </>;
+}
+
+/** The Jira projects organizers may choose for their meetings, and the default for meetings without a choice. */
+function JiraProjects({ status, busy, run }: { status: JiraStatus; busy: boolean; run: (action: () => Promise<unknown>, done: string) => Promise<void> }) {
+  const [available, setAvailable] = useState<JiraProject[] | null>(null);
+  const [chosen, setChosen] = useState<string[]>(status.projects.map(p => p.key));
+  const [fallback, setFallback] = useState(status.project_key || '');
+  const [error, setError] = useState('');
+  useEffect(() => { setChosen(status.projects.map(p => p.key)); setFallback(status.project_key || ''); }, [status]);
+  async function loadAvailable() {
+    setError('');
+    try { setAvailable((await api<{ projects: JiraProject[] }>('/integrations/jira/available-projects')).projects); }
+    catch (e) { setError((e as Error).message); }
+  }
+  const options = available ?? status.projects;
+  const toggle = (key: string, on: boolean) => {
+    const next = on ? [...chosen, key] : chosen.filter(k => k !== key);
+    setChosen(next);
+    if (!next.includes(fallback)) setFallback(next[0] || '');
+  };
+  return <div className="jira-projects"><h3>Projects organizers can use ({status.projects.length})</h3>
+    <p className="muted small">Each meeting's organizer picks one of these projects for its tickets. Meetings without a choice use the default.</p>
+    {error && <p role="alert" className="error">{error}</p>}
+    <ul className="plain-list">{options.map(p => <li key={p.key} className="row">
+      <label className="check"><input type="checkbox" aria-label={`Allow ${p.key}`} checked={chosen.includes(p.key)} disabled={busy || !available} onChange={e => toggle(p.key, e.target.checked)}/>
+        <strong>{p.key}</strong> {p.name}</label>
+      <label className="check small"><input type="radio" name="jira-default" aria-label={`Default ${p.key}`} checked={fallback === p.key} disabled={busy || !available || !chosen.includes(p.key)} onChange={() => setFallback(p.key)}/> default</label>
+    </li>)}</ul>
+    <div className="review-controls">
+      {!available ? <button disabled={busy} onClick={() => void loadAvailable()}>Change projects</button> : <>
+        <button className="primary" disabled={busy || !chosen.length || !chosen.includes(fallback)} onClick={() => void run(async () => {
+          await api('/integrations/jira/projects', 'PUT', { project_keys: chosen, default_key: fallback }); setAvailable(null); },
+          'Allowed Jira projects saved.')}>Save projects</button>
+        <button disabled={busy} onClick={() => { setAvailable(null); setChosen(status.projects.map(p => p.key)); setFallback(status.project_key || ''); }}>Cancel</button></>}
+    </div>
+    {available && <small className="muted">Removing a project stops new tickets for meetings that use it, and approved tickets for it are not created.</small>}
+  </div>;
 }

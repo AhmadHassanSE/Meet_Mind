@@ -120,6 +120,7 @@ Every rule below is evaluated for each draft (`app/artifact_policy.py`):
 | `require approver owner` / `require approver organizer` | Who decides: the item owner (default; the organizer when no owner is linked), or always the meeting organizer |
 | `require sender approver` | Execution must use the approver's own connected account (used by connectors) |
 | `require second_approver for external_domain` | A recipient outside the internal domains needs two different people to approve. The first approval is kept as partial; the organizer or owner completes it. Editing clears partial approvals. |
+| `allow jira_project KAN` | If any are listed, Jira tickets may only go to these projects (on top of the admin's project list) |
 
 Unknown or malformed rules, a missing mandatory rule, or a second-approver rule
 without an internal domain all fail closed, with the line number in the error.

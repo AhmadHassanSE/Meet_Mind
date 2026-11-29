@@ -16,6 +16,8 @@ One rule per line; ``#`` starts a comment. Unknown or malformed rules fail close
     require second_approver for external_domain
                                       a recipient outside the internal domains needs two
                                       different people to approve
+    allow jira_project KEY            Jira tickets may only go to listed projects (if any
+                                      are listed); the admin's project list still applies
 """
 import hashlib
 import os
@@ -25,13 +27,14 @@ from pathlib import Path
 DEFAULT = Path(__file__).parents[1]/'policies/followup.policy'
 REQUIRED = {'approved_commitment', 'explicit_recipients', 'human_approval'}
 CHANNELS = {'email', 'jira'}
+JIRA_PROJECT = re.compile(r'[a-z][a-z0-9_]{0,19}')
 DOMAIN = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+')
 
 
 def parse(text):
     policy = {'channels': set(), 'requirements': set(), 'allowed_domains': set(), 'denied_domains': set(),
               'internal_domains': set(), 'max_recipients': None, 'approver': 'owner', 'sender': 'any',
-              'second_approver_external': False}
+              'second_approver_external': False, 'jira_projects': set()}
     for number, line in enumerate(text.splitlines(), 1):
         parts = line.split('#', 1)[0].strip().lower().split()
         if not parts:
@@ -51,6 +54,8 @@ def parse(text):
             policy['sender'] = 'approver'
         elif rule == 'require second_approver for external_domain':
             policy['second_approver_external'] = True
+        elif len(parts) == 3 and parts[:2] == ['allow', 'jira_project'] and JIRA_PROJECT.fullmatch(parts[2]):
+            policy['jira_projects'].add(parts[2].upper())
         else:
             raise ValueError(f'Unknown follow-up policy rule on line {number}: {rule}')
     if not policy['channels'] or policy['requirements'] != REQUIRED:
@@ -94,6 +99,9 @@ def evaluate(artifact, source_current, policy):
         reasons.append('A recipient domain is blocked by policy')
     if policy['max_recipients'] and len(recipients) > policy['max_recipients']:
         reasons.append(f"Policy allows at most {policy['max_recipients']} recipients")
+    project = (artifact.get('jira') or {}).get('project_key')
+    if artifact['channel'] == 'jira' and policy.get('jira_projects') and project not in policy['jira_projects']:
+        reasons.append(f'Jira project {project} is not permitted by policy')
     if not artifact.get('subject', '').strip() or not artifact.get('body', '').strip():
         reasons.append('Subject and message body are required')
     needs_two = policy['second_approver_external'] and any(external(a, policy) for a in recipients)

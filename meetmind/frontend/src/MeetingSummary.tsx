@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Lock, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Lock, Sparkles, Ticket } from 'lucide-react';
 import { api } from './api';
 
 export type SummaryData = {
@@ -49,6 +49,39 @@ export function MeetingSummary({ meetingId, summary, items, canOrganize, onChang
     {approved.length ? <ul className="summary-points">{approved.map((i, n) => <li key={i.id || n}><span>{i.task}{i.owner ? ` — ${i.owner}` : ''}{i.deadline ? `, ${i.deadline}` : ''}</span></li>)}</ul>
       : <p className="muted">None approved yet.</p>}
     {pending > 0 && <button className="link-button" onClick={onOpenItems}>{pending} item{pending === 1 ? '' : 's'} still to review</button>}
+  </section>;
+}
+
+type MeetingJiraProject = { connected: boolean; project_key: string | null; default_key: string | null; effective_key: string | null;
+  chosen_not_allowed: boolean; projects: { key: string; name: string }[]; can_change: boolean };
+
+/** The organizer picks which Jira project this meeting's tickets go to, from the list an admin allowed. */
+export function JiraProjectSetting({ meetingId }: { meetingId: string }) {
+  const [state, setState] = useState<MeetingJiraProject | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(''), [saved, setSaved] = useState('');
+  useEffect(() => { api<MeetingJiraProject>(`/meetings/${meetingId}/jira-project`).then(setState).catch(e => setError((e as Error).message)); }, [meetingId]);
+  async function choose(value: string) {
+    setBusy(true); setError(''); setSaved('');
+    try {
+      const next = await api<MeetingJiraProject>(`/meetings/${meetingId}/jira-project`, 'PUT', { project_key: value || null });
+      setState(next); setSaved(`Tickets from this meeting will go to ${next.effective_key}.`);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  if (!state?.connected) return error ? <p role="alert" className="error">{error}</p> : null;
+  const name = (key: string | null) => state.projects.find(p => p.key === key)?.name;
+  return <section className="panel jira-project-setting"><h2><Ticket size={18} aria-hidden="true"/> Jira project</h2>
+    {state.chosen_not_allowed && <p role="alert" className="error">{state.project_key} is no longer allowed by the admin. Choose another project before creating tickets.</p>}
+    {state.can_change
+      ? <label>Tickets from this meeting go to
+          <select aria-label="Jira project for this meeting" value={state.chosen_not_allowed ? '' : state.project_key || ''} disabled={busy} onChange={e => void choose(e.target.value)}>
+            <option value="">Workspace default ({state.default_key}{name(state.default_key) ? ` · ${name(state.default_key)}` : ''})</option>
+            {state.projects.map(p => <option key={p.key} value={p.key}>{p.key} · {p.name}</option>)}
+          </select></label>
+      : <p>Tickets from this meeting go to <strong>{state.effective_key || 'no project'}</strong>{name(state.effective_key) ? ` (${name(state.effective_key)})` : ''}.</p>}
+    <p className="muted small">An admin decides which projects can be used. A ticket keeps the project it was drafted with; changing the project here applies to new tickets.</p>
+    {saved && <p role="status" className="mint small">{saved}</p>}
+    {error && <p role="alert" className="error">{error}</p>}
   </section>;
 }
 
