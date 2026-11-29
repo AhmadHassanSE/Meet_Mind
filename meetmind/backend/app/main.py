@@ -377,6 +377,24 @@ def delete_meeting(meeting_id: str, user: User = Depends(auth.current_user)):
         auth.audit(connection, user, 'meeting_deleted', meeting_id)
 
 
+@app.get('/api/admin/meetings')
+def admin_meetings(admin: User = Depends(auth.admin_user)):
+    """Every meeting with its current organizers, for reassignment."""
+    with connect() as connection:
+        rows = connection.execute('SELECT id, payload FROM meetings ORDER BY rowid DESC').fetchall()
+        organizers = {}
+        for row in connection.execute(
+                "SELECT m.meeting_id, u.id, u.name, u.email FROM meeting_members m JOIN users u ON u.id=m.user_id "
+                "WHERE m.role='organizer' ORDER BY u.name COLLATE NOCASE"):
+            organizers.setdefault(row['meeting_id'], []).append({'id': row['id'], 'name': row['name'], 'email': row['email']})
+    result = []
+    for row in rows:
+        meeting = json.loads(row['payload'])
+        result.append({'id': row['id'], 'title': meeting.get('title', ''), 'created_at': meeting.get('created_at'),
+                       'organizers': organizers.get(row['id'], [])})
+    return result
+
+
 @app.post('/api/admin/meetings/{meeting_id}/organizer')
 def reassign_organizer(meeting_id: str, data: OrganizerInput, admin: User = Depends(auth.admin_user)):
     """Hand a meeting to another organizer, e.g. after a role is revoked."""
@@ -505,22 +523,6 @@ def download_transcript(meeting_id: str, format: str = "txt", user: User = Depen
     else:
         raise HTTPException(422, "Choose txt, json, original or vtt")
     return Response(body, media_type=content_type, headers={"Content-Disposition": f'attachment; filename="transcript.{format}"'})
-
-
-def extraction_batches(segments):
-    batches, current, size = [], [], 0
-    for segment in segments:
-        length = len(json.dumps(segment, ensure_ascii=False))
-        if length > 12000:
-            raise HTTPException(422, "An utterance is too long for extraction. Split long paragraphs into speaker turns.")
-        if current and size + length > 12000:
-            batches.append(current)
-            current, size = [], 0
-        current.append(segment)
-        size += length
-    if current:
-        batches.append(current)
-    return batches
 
 
 @app.post("/api/meetings/{meeting_id}/classify")

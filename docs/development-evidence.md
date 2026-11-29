@@ -249,3 +249,13 @@ AI-assisted (Claude Code) on `feat/jira-live-integration`, branched from `docs/m
 ## 29 November 2026 - integration of the Jira live check and the UI clarity redesign
 
 AI-assisted (Claude Code) on `integration/latest`: `feat/ui-clarity` (UI clarity pass on top of the brand-ui redesign) merged with `feat/jira-live-integration`. Running the browser smokes against the merged code found three gaps from the UI pass, all fixed: the audio/recording upload note (Urdu speech supported, no speaker names for uploaded recordings) had been removed and is restored in plain words; `smoke-ui` still used the old "Meeting recording" tab name; `smoke-roles-ui` matched the new "Meetings to follow-ups" brand link as well as the Meetings link. Verified: 335 backend tests passed; `npm run build`; smoke-artifacts, smoke-bot, smoke-languages (mocked) and smoke-ui, smoke-review, smoke-roles, smoke-workflow (real backend on a scratch database, real Ollama) all passed. Each real-backend smoke after smoke-ui needs its own freshly seeded fixture, because smoke-review decides the seeded items.
+
+## 29 November 2026 - BERT-base meeting audit, Jira due date, organizer handover, cleanups
+
+AI-assisted (Claude Code) on `feat/mid1-gaps`:
+- **Real-meeting audit re-run with BERT-base** (weights `5a70014d…`, calibrated). Same five AMI validation meetings as the 10 October pilot audit. All functional checks passed through the app. On the 1,625 gold dialogue acts: accuracy 63.1%, macro F1 0.551, weighted F1 0.632 (pilot: 55.4%, 0.407, 0.560). Validation subset, so not independent evidence; the test result stays macro F1 0.527. 108 wrong labels were not flagged for review. Details: `meetmind/backend/reports/real-meeting-audit-2026-11-29-bert-base`.
+- **Jira due date.** Items added by hand now resolve their deadline from the meeting date during review (this is why `KAN-4` had no due date). Checked with real extraction, real drafting and a local Jira recorder (not a live run): "by Friday" → `duedate: 2026-12-04`, assigned to the linked owner, created once. Details: `meetmind/backend/JIRA.md`.
+- **Admin → Meetings tab** lists every meeting with its organizer and hands it to another organizer; this is audited. The existing route now has a test, plus a new `GET /api/admin/meetings`.
+- **Cleanups.** Removed the hard-coded `live_meet_validated` flag and the unused `extraction_batches` (its test now covers the real `commitments.batches`).
+
+Verified: 337 backend tests passed; `npm run build`; all seven browser smokes passed (four on a scratch database with real Ollama; smoke-roles now covers the reassignment).

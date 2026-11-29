@@ -256,3 +256,15 @@ def test_missing_spacy_or_bert_is_explicit_without_partial_save(tmp_path, monkey
     url = f'/api/meetings/{meeting["id"]}'
     assert client.post(url + '/extract').status_code == 503
     assert client.get(url).json() == meeting
+
+
+def test_batches_keep_every_turn_with_one_turn_overlap_and_reject_oversized_turn():
+    unit = lambda i, n: {'source_id': i, 'text': 'a' * n, 'speaker': 'Sara', 'bert_signals': [], 'people': [], 'dates': []}
+    groups = list(c.batches([unit(i, 3000) for i in range(1, 6)]))
+    assert len(groups) > 1
+    seen = [u['source_id'] for g in groups for u in g]
+    assert sorted(set(seen)) == [1, 2, 3, 4, 5]
+    # Adjacent batches share one turn of context.
+    assert all(a[-1]['source_id'] == b[0]['source_id'] for a, b in zip(groups, groups[1:]))
+    with pytest.raises(c.InvalidExtraction):
+        list(c.batches([unit(1, 10000)]))

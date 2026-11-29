@@ -54,6 +54,12 @@ def apply(meeting, item_id, data, user=None):
     if 'original' not in item:
         item['original'] = deepcopy(item)
     reference = (item.get('deadline_resolution') or {}).get('reference_date')
+    if not reference:
+        # Items added without extraction have no stored reference; use the meeting's own date if it has one.
+        meeting_date, source = deadlines.meeting_reference(meeting)
+        if source != 'assumed_today':
+            reference = meeting_date.isoformat()
+            item['deadline_resolution'] = {**(item.get('deadline_resolution') or {}), 'reference_date': reference, 'reference': source}
     if data.deadline_date:
         resolution = {'date': data.deadline_date.isoformat(), 'method': 'human_review', 'reason': None}
     elif reference:

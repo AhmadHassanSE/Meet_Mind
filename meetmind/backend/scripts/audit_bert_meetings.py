@@ -7,18 +7,20 @@ import tempfile
 import time
 
 from fastapi.testclient import TestClient
-from app import main
+from app import auth, bert, main
 from app.bert import DialogueClassifier, model_path
 from nlp.data import load_split, session_group, sha256, write_json
 from nlp.metrics import classification_metrics
 
+AUDIT_USER = auth.User('audit-user', 'audit@example.invalid', 'Audit Organizer', 'organizer', True)
 
-def audit(output, workspace_files):
+
+def audit(output, workspace_files, data='data/ami-da-v1'):
     output = Path(output)
     if output.exists():
         raise ValueError('Choose a new output directory to preserve audit evidence')
     output.mkdir(parents=True)
-    rows, manifest = load_split('data/ami-da-v1', 'validation')
+    rows, manifest = load_split(data, 'validation')
     by_meeting = defaultdict(list)
     for row in rows:
         by_meeting[row['meeting_id']].append(row)
@@ -46,6 +48,8 @@ def audit(output, workspace_files):
     try:
         with tempfile.TemporaryDirectory(prefix='meetmind-real-meetings-') as directory:
             main.DB_PATH = Path(directory) / 'audit.db'
+            # Isolated temporary database; act as one local organizer like the test suite.
+            main.app.dependency_overrides[auth.principal] = lambda: AUDIT_USER
             with TestClient(main.app) as client:
                 for index, case in enumerate(cases):
                     fixture = output / 'fixtures' / f'case-{index+1}.txt'
@@ -97,7 +101,16 @@ def audit(output, workspace_files):
                               'functional_checks': 'pass: upload, analysis, source IDs/text, persistence, export, review guards'}
                     boundaries_match = case['gold_rows'] is not None and [r['text'] for r in case['gold_rows']] == [s['text'] for s in original_segments]
                     if case['gold_rows'] is not None and not boundaries_match:
-                        result['metrics_omitted'] = 'Prepared boundaries differ from gold dialogue acts; relabeling required.'
+                        # The app's turn splitting differs from AMI act boundaries, so score the same
+                        # in-app classifier (same weights, context and calibration) on the gold acts.
+                        gold_rows = case['gold_rows']
+                        predictions = bert.classify([{'id': i + 1, 'speaker': r['speaker'], 'text': r['text']}
+                                                     for i, r in enumerate(gold_rows)])['predictions']
+                        result['metrics_scope'] = (f'App segmentation produced {len(original_segments)} turns for '
+                                                   f'{len(gold_rows)} gold acts; metrics use the in-app classifier on gold act boundaries.')
+                        boundaries_match = True
+                    elif boundaries_match:
+                        result['metrics_scope'] = 'App segmentation matched gold act boundaries.'
                     if boundaries_match:
                         gold_rows = case['gold_rows']
                         assert len(gold_rows) == len(predictions)
@@ -117,14 +130,15 @@ def audit(output, workspace_files):
                     print(json.dumps({k: v for k, v in result.items() if k not in ['metrics','errors','long_source_ids']}, ensure_ascii=True), flush=True)
     finally:
         main.DB_PATH = previous_db
+        main.app.dependency_overrides.pop(auth.principal, None)
     report = {'checkpoint_sha256': sha256(model_path() / 'model.safetensors'),
               'selection': 'first chronological meeting ID per validation session; no outcome selection',
-              'test_set_used': False, 'dataset_manifest_sha256': sha256('data/ami-da-v1/manifest.json'),
+              'test_set_used': False, 'dataset_manifest_sha256': sha256(Path(data) / 'manifest.json'),
               'cases': results, 'annotated_ami_metrics': classification_metrics(all_gold, all_predicted, sorted(manifest['labels'])) if all_gold else None,
               'elapsed_seconds': time.monotonic() - started,
               'limitations': ['Validation cases are a subset of the already evaluated validation split, not new independent test evidence.',
                              'Workspace report provenance is unverified and no accuracy is claimed for those files.',
-                             'Gold AMI act boundaries differ from unsegmented real reports.',
+                             'Gold AMI act boundaries differ from unsegmented real reports; when app segmentation differs, accuracy is measured on gold act boundaries (see metrics_scope).',
                              'Latency is a local observation, not a service guarantee.']}
     write_json(output / 'audit.json', report)
     write_json(output / 'fixtures.json', fixture_manifest)
@@ -135,5 +149,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--workspace-files', type=Path, nargs='*', default=[])
+    parser.add_argument('--data', default='data/ami-da-v1', help='Prepared AMI dataset directory')
     args = parser.parse_args()
-    audit(args.output, args.workspace_files)
+    audit(args.output, args.workspace_files, args.data)

@@ -63,12 +63,22 @@ const { signIn } = require('./smoke-session.cjs');
     assert(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Owner view mobile overflow');
     await member.screenshot({ path: path.join(runs, 'roles-owner-mobile.png'), fullPage: true });
 
+    // The admin hands the meeting to the new organizer.
+    await admin.getByRole('link', { name: 'Admin' }).click();
+    await admin.getByRole('tab', { name: 'Meetings' }).click();
+    const row = admin.locator('.admin-row').filter({ hasText: fixture.title });
+    await row.getByLabel(`New organizer for ${fixture.title}`).selectOption({ label: `Bilal Member (${email})` });
+    await row.getByRole('button', { name: 'Reassign' }).click();
+    await admin.getByText(`Bilal Member now organizes “${fixture.title}”.`).waitFor();
+    await row.getByText(`Organizer: Bilal Member (${email})`).waitFor();
+    await admin.screenshot({ path: path.join(runs, 'roles-admin-meetings.png'), fullPage: true });
+
     // Signing out returns to the sign-in screen and protects the API.
     await member.setViewportSize({ width: 1440, height: 1000 });
     await member.getByRole('button', { name: 'Sign out' }).click();
     await member.getByRole('heading', { name: 'Sign in' }).waitFor();
     assert.equal((await member.request.get(base + '/api/meetings')).status(), 401);
     assert.deepEqual(errors, []);
-    console.log('Roles UI passed: member sign-up, organizer request and approval, owner linking, owner-only view, sign-out.');
+    console.log('Roles UI passed: member sign-up, organizer request and approval, owner linking, owner-only view, meeting reassignment, sign-out.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

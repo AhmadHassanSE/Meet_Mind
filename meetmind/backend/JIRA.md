@@ -65,3 +65,12 @@ Run against the team's Jira Cloud site (team-managed project, key `KAN`) with th
 Limits of this check:
 - The commitment was added directly, because extraction needs the BERT checkpoint, which is not stored in Git. Without extraction there was no meeting reference date, so "Friday" was not resolved and the issue has no due date. In the normal path (extraction, or a reviewer entering a date) `duedate` is sent. The project's *Task* create screen includes `duedate` and `assignee`.
 - A user is only matched when their MeetMind email is the same as their Atlassian email. Users with different emails stay unassigned.
+
+## Due date from extraction (29 November 2026)
+
+The live check above had no due date because the commitment was added by hand. Two follow-ups:
+
+- **Fix.** Review used to resolve a deadline only for items that came from extraction. An item added by hand now uses the meeting's own date as its reference, so "by Friday" is resolved when it is reviewed. If the meeting has no date, the deadline stays unresolved, as before. Tests: `test_review.py` (item without extraction) and `test_jira.py` (the reviewed date becomes `duedate`).
+- **Check with real extraction** (`python -m scripts.check_jira_due_date --output …`): real accounts, real BERT, spaCy and Ollama extraction and Ollama ticket drafting on a temporary database. Jira Cloud was replaced by a local recorder, so this is **not a live Jira run**. Result in `reports/jira-due-date-2026-11-29/result.json`. "Sara: Yes, I will send the client summary to Ayesha by Friday." in a meeting on Sunday 29 November 2026 was extracted with deadline "by Friday" → `2026-12-04`. After the owner approved the draft, the issue sent to Jira had `duedate: 2026-12-04`, the linked owner as assignee and the summary "Send client summary to Ayesha". A repeated create returned the same `MEET-1`.
+
+To confirm on the real site, repeat the live check with an extracted commitment: upload a short transcript with a dated promise, run extraction, approve and link the owner, then draft, approve and create the Jira ticket. The issue should show the due date.

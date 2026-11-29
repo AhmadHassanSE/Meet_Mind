@@ -6,10 +6,12 @@ type RoleRequest = { id: string; user_id: string; name: string; email: string; r
 type JiraStatus = { connected: boolean; base_url: string | null; project_key: string | null; account: string | null;
   mapped_users: { user_id: string; name: string; email: string; account_id: string; display_name: string | null }[] };
 type AuditEntry = { id: string; at: string; action: string; actor_email: string | null; target: string | null; detail: unknown };
+type AdminMeeting = { id: string; title: string; created_at: string | null; organizers: { id: string; name: string; email: string }[] };
 
 export function Admin({ me }: { me: Me }) {
-  const [tab, setTab] = useState<'users' | 'requests' | 'audit' | 'settings' | 'jira'>('requests');
+  const [tab, setTab] = useState<'users' | 'requests' | 'meetings' | 'audit' | 'settings' | 'jira'>('requests');
   const [jira, setJira] = useState<JiraStatus | null>(null);
+  const [meetings, setMeetings] = useState<AdminMeeting[]>([]), [handover, setHandover] = useState<Record<string, string>>({});
   const [site, setSite] = useState({ base_url: '', email: '', api_token: '', project_key: '' });
   const [users, setUsers] = useState<UserRow[]>([]), [requests, setRequests] = useState<RoleRequest[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]), [signupOpen, setSignupOpen] = useState(true);
@@ -18,7 +20,7 @@ export function Admin({ me }: { me: Me }) {
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const load = () => Promise.all([api<UserRow[]>('/admin/users').then(setUsers), api<RoleRequest[]>('/admin/organizer-requests').then(setRequests),
     api<AuditEntry[]>('/admin/audit').then(setAudit), api<{ signup_open: boolean }>('/admin/settings').then(s => setSignupOpen(s.signup_open)),
-    api<JiraStatus>('/integrations/jira').then(setJira)]);
+    api<JiraStatus>('/integrations/jira').then(setJira), api<AdminMeeting[]>('/admin/meetings').then(setMeetings)]);
   useEffect(() => { void load().catch(e => setError(e.message)); }, []);
   async function run(action: () => Promise<unknown>, done: string) {
     setBusy(true); setError(''); setMessage('');
@@ -29,7 +31,7 @@ export function Admin({ me }: { me: Me }) {
     <p className="muted">Admins oversee the workspace. Business approvals belong to item owners and organizers; an admin override must be justified and is audited.</p></div>
     <div className="admin-figures"><span><strong>{users.length}</strong> accounts</span><span><strong>{requests.length}</strong> open requests</span><span><strong>{jira?.connected ? 'Connected' : 'Not connected'}</strong> Jira</span></div></div>
     {error && <p role="alert" className="error">{error}</p>}{message && <p role="status" className="mint">{message}</p>}
-    <div className="tabs" role="tablist">{([['requests', `Organizer requests (${requests.length})`], ['users', 'Users'], ['audit', 'Audit log'], ['jira', 'Jira'], ['settings', 'Settings']] as const).map(([id, label]) =>
+    <div className="tabs" role="tablist">{([['requests', `Organizer requests (${requests.length})`], ['users', 'Users'], ['meetings', 'Meetings'], ['audit', 'Audit log'], ['jira', 'Jira'], ['settings', 'Settings']] as const).map(([id, label]) =>
       <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>
     {tab === 'requests' && <section className="panel">{!requests.length && <p className="muted">No pending organizer requests.</p>}
       {requests.map(r => <article className="admin-row" key={r.id}><div><strong>{r.name}</strong> <small className="muted">{r.email} · {new Date(r.created_at).toLocaleString()}</small><p dir="auto">{r.reason}</p></div>
@@ -52,6 +54,21 @@ export function Admin({ me }: { me: Me }) {
         <td className="row"><input type="password" aria-label={`New password for ${u.email}`} placeholder="New password" minLength={10} value={passwords[u.id] || ''} onChange={e => setPasswords({ ...passwords, [u.id]: e.target.value })}/>
           <button disabled={busy || (passwords[u.id] || '').length < 10} onClick={() => void run(async () => { await api(`/admin/users/${u.id}/password`, 'POST', { password: passwords[u.id] }); setPasswords({ ...passwords, [u.id]: '' }); }, 'Password reset; the user must sign in again.')}>Reset</button></td></tr>)}
     </tbody></table></section>}
+    {tab === 'meetings' && <section className="panel">
+      <p className="muted">Hand a meeting to another organizer, for example when someone leaves the team. The new organizer must already have the organizer role. The change is recorded in the audit log.</p>
+      {!meetings.length && <p className="muted">No meetings yet.</p>}
+      {meetings.map(m => {
+        const choices = users.filter(u => u.active && u.role === 'organizer' && !m.organizers.some(o => o.id === u.id));
+        return <article className="admin-row" key={m.id}><div><strong>{m.title || 'Untitled meeting'}</strong>
+          {m.created_at && <small className="muted"> · {new Date(m.created_at).toLocaleDateString()}</small>}
+          <p className="muted small">Organizer: {m.organizers.length ? m.organizers.map(o => `${o.name} (${o.email})`).join(', ') : 'none'}</p></div>
+          <select aria-label={`New organizer for ${m.title}`} value={handover[m.id] || ''} disabled={busy || !choices.length} onChange={e => setHandover({ ...handover, [m.id]: e.target.value })}>
+            <option value="">{choices.length ? 'Choose an organizer…' : 'No other organizers'}</option>
+            {choices.map(u => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}</select>
+          <div className="review-controls"><button disabled={busy || !handover[m.id]} onClick={() => { const target = users.find(u => u.id === handover[m.id]);
+            void run(async () => { await api(`/admin/meetings/${m.id}/organizer`, 'POST', { user_id: handover[m.id] }); setHandover({ ...handover, [m.id]: '' }); }, `${target?.name || 'The new organizer'} now organizes “${m.title}”.`); }}>Reassign</button></div></article>;
+      })}
+    </section>}
     {tab === 'audit' && <section className="panel">{!audit.length && <p className="muted">No audit events yet.</p>}
       {audit.map(a => <p key={a.id} className="audit-row"><strong>{a.action.replaceAll('_', ' ')}</strong> · {new Date(a.at).toLocaleString()} · {a.actor_email || 'system'}{a.target ? ` · ${a.target}` : ''}{a.detail ? <small className="muted"> · {JSON.stringify(a.detail)}</small> : null}</p>)}
     </section>}

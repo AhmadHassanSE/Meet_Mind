@@ -1,0 +1,47 @@
+{
+  "meeting_created_at": "2026-11-29T05:20:17.729034+00:00",
+  "extracted": {
+    "task": "Yes, I will send the client summary to Ayesha by Friday.",
+    "owner": "Sara",
+    "deadline": "by Friday",
+    "deadline_normalized": "2026-12-04",
+    "priority": "normal",
+    "kind": "commitment"
+  },
+  "reviewed_deadline_normalized": "2026-12-04",
+  "draft_steps": [
+    "draft_ticket",
+    "validate_ticket",
+    "check_facts"
+  ],
+  "draft_summary": "Send client summary to Ayesha",
+  "draft_warnings": null,
+  "jira_fields_sent": {
+    "summary": "Send client summary to Ayesha",
+    "issuetype": {
+      "name": "Task"
+    },
+    "project": {
+      "key": "MEET"
+    },
+    "assignee": {
+      "accountId": "acc-sara"
+    },
+    "duedate": "2026-12-04"
+  },
+  "first_create": {
+    "status": "sent",
+    "issue_key": "MEET-1"
+  },
+  "repeat_create": {
+    "status": "sent",
+    "issue_key": "MEET-1"
+  },
+  "issues_created": 1,
+  "checks": {
+    "duedate_sent": true,
+    "assignee_is_linked_owner": true,
+    "created_once": true
+  },
+  "scope": "Real accounts, extraction (BERT, spaCy, Ollama) and drafting on a temporary database; Jira Cloud replaced by a local recorder. Not a live Jira run."
+}

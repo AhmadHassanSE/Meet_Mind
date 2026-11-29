@@ -120,3 +120,16 @@ def test_extraction_cannot_overwrite_review_made_during_inference(reviewed_meeti
     monkeypatch.setattr(main.commitments, 'ground', lambda *_: {'actions': [], 'action_candidates': []})
     assert client.post(f"/api/meetings/{meeting['id']}/extract").status_code == 409
     assert client.get('/api/meetings/' + meeting['id']).json()['actions'][0]['review_status'] == 'approved'
+
+
+def test_item_without_extraction_resolves_its_deadline_from_the_meeting_date(reviewed_meeting):
+    from datetime import date
+    from app import deadlines
+    client, meeting = reviewed_meeting
+    item = meeting['actions'][0]
+    assert not item.get('deadline_resolution')  # added directly, never extracted
+    reviewed = update(client, meeting, item, decision='approved').json()['actions'][0]
+    reference = deadlines.meeting_reference(meeting)[0]
+    assert reviewed['deadline_normalized'] == deadlines.normalize('by Friday', reference)['date']
+    assert date.fromisoformat(reviewed['deadline_normalized']).weekday() == 4
+    assert reviewed['deadline_resolution']['reference'] == 'created_at'

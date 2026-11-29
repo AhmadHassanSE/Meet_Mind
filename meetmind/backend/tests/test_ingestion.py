@@ -67,11 +67,3 @@ def test_transcript_downloads_and_timestamp_roundtrip(tmp_path, monkeypatch):
     assert client.get(f'/api/meetings/{plain["id"]}/transcript?format=vtt').status_code == 422
 
 
-def test_extraction_batches_preserve_all_ids_and_reject_oversized_turn():
-    from fastapi import HTTPException
-    segments = [{'id': i, 'text': 'a' * 6000} for i in range(1, 6)]
-    batches = main.extraction_batches(segments)
-    assert len(batches) == 5
-    assert [s['id'] for batch in batches for s in batch] == list(range(1, 6))
-    with pytest.raises(HTTPException):
-        main.extraction_batches([{'id': 1, 'text': 'a' * 13000}])

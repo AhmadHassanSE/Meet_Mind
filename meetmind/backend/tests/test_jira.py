@@ -117,8 +117,12 @@ def test_owner_approved_ticket_is_created_once_with_the_linked_assignee(team, ji
     assert fields['summary'] == 'Send the project report'
     # The description is built from reviewed facts, not from the model's text.
     paragraphs = [p['content'][0]['text'] for p in fields['description']['content']]
-    assert paragraphs[1:4] == ['Owner: Sara.', 'Due: Friday.', 'Evidence: "I will send the report by Friday."']
+    assert paragraphs[1] == 'Owner: Sara.' and paragraphs[3] == 'Evidence: "I will send the report by Friday."'
+    assert paragraphs[2].startswith('Due: Friday ')  # the resolved calendar date follows
     assert paragraphs[0].startswith('Agreed in Sync')
+    # The reviewed calendar date becomes the Jira due date.
+    resolved = admin.get('/api/meetings/' + meeting_id).json()['actions'][0]['deadline_normalized']
+    assert resolved and fields['duedate'] == resolved
     assert sara.post(f"/api/artifacts/{record['id']}/send").json()['delivery']['issue_key'] == 'MEET-1'
     assert len(jira.issues) == 1
 

@@ -240,3 +240,24 @@ def test_existing_meetings_are_claimed_by_the_first_admin(app_db):
     admin, _ = account('first@example.com')
     assert [m['id'] for m in admin.get('/api/meetings').json()] == ['legacy']
     assert admin.get('/api/meetings/legacy').json()['access']['can_organize']
+
+
+def test_admin_lists_meetings_and_reassigns_the_organizer(team):
+    admin, admin_user = team['admin']
+    sara, sara_user = team['sara']
+    bilal, bilal_user = team['bilal']
+    meeting_id = admin.post('/api/meetings', json={'title': 'Handover', 'transcript': 'Sara: Hello.'}).json()['id']
+    listed = admin.get('/api/admin/meetings').json()
+    assert [(m['id'], [o['id'] for o in m['organizers']]) for m in listed] == [(meeting_id, [admin_user['id']])]
+    assert bilal.get('/api/admin/meetings').status_code == 403
+    assert bilal.post(f'/api/admin/meetings/{meeting_id}/organizer', json={'user_id': sara_user['id']}).status_code == 403
+    # The target must already hold the organizer role.
+    assert admin.post(f'/api/admin/meetings/{meeting_id}/organizer', json={'user_id': sara_user['id']}).status_code == 422
+    assert admin.patch(f"/api/admin/users/{sara_user['id']}", json={'role': 'organizer'}).status_code == 200
+    assert admin.post(f'/api/admin/meetings/missing/organizer', json={'user_id': sara_user['id']}).status_code == 404
+    moved = admin.post(f'/api/admin/meetings/{meeting_id}/organizer', json={'user_id': sara_user['id']})
+    assert moved.status_code == 200, moved.text
+    assert [o['id'] for o in admin.get('/api/admin/meetings').json()[0]['organizers']] == [sara_user['id']]
+    assert sara.get(f'/api/meetings/{meeting_id}').json()['access']['role'] == 'organizer'
+    assert any(a['action'] == 'meeting_organizer_reassigned' and a['target'] == meeting_id
+               for a in admin.get('/api/admin/audit').json())
