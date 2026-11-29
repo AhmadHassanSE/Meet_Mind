@@ -268,3 +268,44 @@ def test_batches_keep_every_turn_with_one_turn_overlap_and_reject_oversized_turn
     assert all(a[-1]['source_id'] == b[0]['source_id'] for a, b in zip(groups, groups[1:]))
     with pytest.raises(c.InvalidExtraction):
         list(c.batches([unit(1, 10000)]))
+
+
+@pytest.mark.parametrize('transcript,quote,expected,method', [
+    # Addressed earlier in the same turn.
+    ('Chair: Thanks everyone. Sara, about the slides. Can you send them by Friday?\nSara: Sure.\nAli: Ok.',
+     'Can you send them by Friday?', 'Sara', 'coreference_addressee'),
+    # The next speaker accepts.
+    ('Chair: Can you send the slides by Friday?\nAli: Yes, will do.\nSara: Thanks.',
+     'Can you send the slides by Friday?', 'Ali', 'coreference_reply'),
+    # Only two people in the meeting.
+    ('Chair: Can you send the slides by Friday?\nAli: I think the deck needs work.',
+     'Can you send the slides by Friday?', 'Ali', 'coreference_two_party'),
+    # One person named in the previous turn.
+    ('Chair: What about Bilal and the budget?\nSara: He will send the budget by Friday.\nAli: Good.',
+     'He will send the budget by Friday.', 'Bilal', 'coreference_antecedent'),
+])
+def test_pronoun_owner_is_resolved_only_when_one_person_fits(nlp, transcript, quote, expected, method):
+    _, units = units_for(transcript)
+    unit = next(u for u in units if quote in u['text'])
+    result = c.ground([proposal(unit, quote=quote, task='Send them')], units, nlp)
+    item = (result['actions'] + result['action_candidates'])[0]
+    assert (item['owner'], item['owner_method']) == (expected, method)
+    assert 'owner_from_coreference_check' in item['review_reasons'] and item['needs_review']
+
+
+@pytest.mark.parametrize('transcript,quote', [
+    # Two people could be meant.
+    ('Chair: What about Bilal and Omar?\nSara: He will send the budget by Friday.\nAli: Good.',
+     'He will send the budget by Friday.'),
+    # Three speakers, nobody named, nobody accepts.
+    ('Chair: Can you send the slides by Friday?\nAli: The deck needs work.\nSara: Agreed.',
+     'Can you send the slides by Friday?'),
+    # "We" stays a group.
+    ('Chair: We will send the slides by Friday.\nAli: Ok.', 'We will send the slides by Friday.'),
+])
+def test_pronoun_owner_stays_unresolved_when_ambiguous(nlp, transcript, quote):
+    _, units = units_for(transcript)
+    unit = next(u for u in units if quote in u['text'])
+    result = c.ground([proposal(unit, quote=quote, task='Send the slides')], units, nlp)
+    item = (result['actions'] + result['action_candidates'])[0]
+    assert item['owner'] is None and 'ambiguous_owner_pronoun' in item['review_reasons']

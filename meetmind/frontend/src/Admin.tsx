@@ -6,12 +6,14 @@ type RoleRequest = { id: string; user_id: string; name: string; email: string; r
 type JiraStatus = { connected: boolean; base_url: string | null; project_key: string | null; account: string | null;
   mapped_users: { user_id: string; name: string; email: string; account_id: string; display_name: string | null }[] };
 type AuditEntry = { id: string; at: string; action: string; actor_email: string | null; target: string | null; detail: unknown };
-type AdminMeeting = { id: string; title: string; created_at: string | null; organizers: { id: string; name: string; email: string }[] };
+type AdminMeeting = { id: string; title: string; created_at: string | null; organizers: { id: string; name: string; email: string }[];
+  confidential: boolean; access_until: string | null };
 
 export function Admin({ me }: { me: Me }) {
   const [tab, setTab] = useState<'users' | 'requests' | 'meetings' | 'audit' | 'settings' | 'jira'>('requests');
   const [jira, setJira] = useState<JiraStatus | null>(null);
   const [meetings, setMeetings] = useState<AdminMeeting[]>([]), [handover, setHandover] = useState<Record<string, string>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [site, setSite] = useState({ base_url: '', email: '', api_token: '', project_key: '' });
   const [users, setUsers] = useState<UserRow[]>([]), [requests, setRequests] = useState<RoleRequest[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]), [signupOpen, setSignupOpen] = useState(true);
@@ -61,7 +63,15 @@ export function Admin({ me }: { me: Me }) {
         const choices = users.filter(u => u.active && u.role === 'organizer' && !m.organizers.some(o => o.id === u.id));
         return <article className="admin-row" key={m.id}><div><strong>{m.title || 'Untitled meeting'}</strong>
           {m.created_at && <small className="muted"> · {new Date(m.created_at).toLocaleDateString()}</small>}
-          <p className="muted small">Organizer: {m.organizers.length ? m.organizers.map(o => `${o.name} (${o.email})`).join(', ') : 'none'}</p></div>
+          {m.confidential && <span className="pill quiet">Confidential</span>}
+          <p className="muted small">Organizer: {m.organizers.length ? m.organizers.map(o => `${o.name} (${o.email})`).join(', ') : 'none'}</p>
+          {m.confidential && (m.access_until
+            ? <p className="small">You can open it until {new Date(m.access_until).toLocaleTimeString()}. <a href={`/meetings/${m.id}`}>Open meeting</a></p>
+            : <div className="row confidential-open"><input aria-label={`Reason to open ${m.title}`} placeholder="Why do you need to open it? (recorded)" maxLength={1000}
+                value={reasons[m.id] || ''} onChange={e => setReasons({ ...reasons, [m.id]: e.target.value })}/>
+              <button disabled={busy || (reasons[m.id] || '').trim().length < 10} onClick={() => void run(async () => {
+                await api(`/admin/meetings/${m.id}/access`, 'POST', { reason: reasons[m.id] }); setReasons({ ...reasons, [m.id]: '' }); },
+                `You can open “${m.title}” for the next hour. This is recorded in the audit log.`)}>Open with reason</button></div>)}</div>
           <select aria-label={`New organizer for ${m.title}`} value={handover[m.id] || ''} disabled={busy || !choices.length} onChange={e => setHandover({ ...handover, [m.id]: e.target.value })}>
             <option value="">{choices.length ? 'Choose an organizer…' : 'No other organizers'}</option>
             {choices.map(u => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}</select>

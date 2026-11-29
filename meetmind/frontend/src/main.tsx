@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FileText, Plus, ArrowRight, Cpu, Inbox, Mail, User, Shield, LogOut, Search, Sun, Moon, Monitor, CornerDownLeft,
-  CalendarDays, Download, FlaskConical, CheckCircle2, ListChecks } from 'lucide-react';
+  CalendarDays, Download, FlaskConical, CheckCircle2, ListChecks, Lock } from 'lucide-react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/fraunces';
 import './styles.css';
@@ -14,11 +14,12 @@ import { AuthScreen } from './Auth';
 import { Account } from './Account';
 import { Admin } from './Admin';
 import { NextStep } from './WorkflowPanel';
+import { ConfidentialSetting, MeetingSummary, type SummaryData } from './MeetingSummary';
 import { DetailsContext, Logo, Ring, speakerTone, useDetails, useDetailsSetting, useIndicator } from './ui';
 import { api, useRoute, SIGNED_OUT, type Access, type DirectoryUser, type Me } from './api';
 
 type DialoguePrediction = { source_id: number; label: string; description: string; score: number; possible_action: boolean; needs_review: boolean; review_reasons: string[]; top_labels: { label: string; score: number }[] };
-type Meeting = PreparedMeeting & Omit<CommitmentMeeting, 'segments'> & { id: string; title: string; status: string; model: string | null; source_type?: string; created_at?: string; meeting_date?: string; access?: Access | null; segments: { id: number; speaker: string | null; text: string; source: string; start?: number | null; end?: number | null; parent_source_id?: number; source_start?: number; source_end?: number }[]; dialogue_analysis?: { language_processing?: LanguageProcessingInfo; predictions: DialoguePrediction[]; model: { model_name: string; checkpoint_stage: string } } };
+type Meeting = PreparedMeeting & Omit<CommitmentMeeting, 'segments'> & { id: string; title: string; summary?: SummaryData | null; confidential?: boolean; status: string; model: string | null; source_type?: string; created_at?: string; meeting_date?: string; access?: Access | null; segments: { id: number; speaker: string | null; text: string; source: string; start?: number | null; end?: number | null; parent_source_id?: number; source_start?: number; source_end?: number }[]; dialogue_analysis?: { language_processing?: LanguageProcessingInfo; predictions: DialoguePrediction[]; model: { model_name: string; checkpoint_stage: string } } };
 type Member = { id: string; name: string; email: string; role: string };
 type Theme = 'system' | 'light' | 'dark';
 const roleLabel: Record<string, string> = { organizer: 'Organizer', owner: 'Owner', viewer: 'Viewer', admin: 'Admin (view only)' };
@@ -223,7 +224,8 @@ function MeetingCard({ meeting, onOpen }: { meeting: Meeting; onOpen: () => void
   return <button className={`panel meeting state-${state}`} onClick={onOpen}>
     <span className="meeting-top"><span className={`pill${state === 'new' ? ' quiet' : state === 'done' ? ' ok' : ' warning'}`}>{stateLabel[state]}</span>
       {meeting.access && meeting.access.role !== 'organizer' && <span className="muted small">{roleLabel[meeting.access.role]}</span>}</span>
-    <h3>{meeting.title}</h3>
+    <h3>{meeting.confidential && <Lock size={15} aria-label="Confidential" className="lock-mark"/>}{meeting.title}</h3>
+    {meeting.summary?.overview && <span className="meeting-summary-line">{meeting.summary.overview}</span>}
     {date && <span className="meeting-meta"><span><CalendarDays size={14} aria-hidden="true"/>{new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</span></span>}
     <span className="meeting-foot">{state !== 'new' && items.length > 0 && <Ring value={reviewed} total={items.length} size={30}/>}
       <span className="muted">{state === 'new' ? 'Open to find action items' : items.length ? `${reviewed} of ${items.length} action items reviewed` : 'No action items found'}</span>
@@ -231,7 +233,7 @@ function MeetingCard({ meeting, onOpen }: { meeting: Meeting; onOpen: () => void
   </button>;
 }
 
-type Tab = 'items' | 'transcript' | 'people' | 'details';
+type Tab = 'items' | 'summary' | 'transcript' | 'people' | 'details';
 
 function MeetingPage({ meeting, health, busy, directory, navigate, run, onReview, onAssign, onDraft, onChanged, refresh }: {
   meeting: Meeting; health: { bert: { status: string; stage: string } }; busy: string | null; directory: DirectoryUser[];
@@ -266,7 +268,7 @@ function MeetingPage({ meeting, health, busy, directory, navigate, run, onReview
     predictions.forEach(p => tally.set(p.description, (tally.get(p.description) || 0) + 1));
     return [...tally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [predictions]);
-  const tabs: [Tab, string][] = [['items', `Action items${all.length ? ` (${all.length})` : ''}`], ['transcript', 'Transcript'], ['people', 'People'],
+  const tabs: [Tab, string][] = [['items', `Action items${all.length ? ` (${all.length})` : ''}`], ['summary', 'Summary'], ['transcript', 'Transcript'], ['people', 'People'],
     ...(details ? [['details', 'Technical details']] as [Tab, string][] : [])];
   const facts = [date && new Date(date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
     speakers ? `${speakers} speaker${speakers === 1 ? '' : 's'}` : null, meeting.language_profile?.label,
@@ -274,6 +276,7 @@ function MeetingPage({ meeting, health, busy, directory, navigate, run, onReview
   return <>
     <button className="back" onClick={() => navigate('/')}>← All meetings</button>
     <div className="meeting-hero"><div className="meeting-hero-copy"><h1>{meeting.title}</h1>
+      {meeting.confidential && <span className="pill quiet"><Lock size={13} aria-hidden="true"/> Confidential</span>}
       <p className="muted">{facts.join(' · ')}</p>
       {access?.role === 'admin' && <p className="muted small">Your access to this meeting is recorded in the audit log.</p>}</div></div>
     <NextStep meetingId={meeting.id} status={meeting.status} actions={meeting.actions} candidates={meeting.action_candidates || []}
@@ -285,6 +288,8 @@ function MeetingPage({ meeting, health, busy, directory, navigate, run, onReview
     <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="tab-panel">
       {tab === 'items' && <CommitmentResults onDraft={onDraft} meeting={meeting} onReview={onReview} disabled={busy !== null}
         access={access} directory={directory} onAssign={onAssign} onShowSource={showSource}/>}
+      {tab === 'summary' && <MeetingSummary meetingId={meeting.id} summary={meeting.summary} items={all} canOrganize={Boolean(access?.can_organize)}
+        onChanged={onChanged} onShowSource={showSource} onOpenItems={() => setTab('items')}/>}
       {tab === 'transcript' && <>
         <section className="panel transcript full"><div className="panel-head"><h2>Transcript</h2>
           <span className="downloads-inline"><Download size={15} aria-hidden="true"/> Download <a href={`/api/meetings/${meeting.id}/transcript?format=txt`}>TXT</a> <a href={`/api/meetings/${meeting.id}/transcript?format=json`}>JSON</a>{meeting.segments.some(s => s.start != null) && <> <a href={`/api/meetings/${meeting.id}/transcript?format=vtt`}>VTT</a></>}</span></div>
@@ -293,6 +298,7 @@ function MeetingPage({ meeting, health, busy, directory, navigate, run, onReview
             <div className="utterance"><small className="mint">{details ? `#${s.id} · ` : ''}{s.speaker || 'Unknown speaker'}{s.start != null ? ` · ${details ? `${s.start.toFixed(1)}s – ${s.end?.toFixed(1)}s` : clock(s.start)}` : ''}</small><p dir="auto">{s.text}</p>
               {details && s.parent_source_id != null && <details><summary>Source turn #{s.parent_source_id}</summary><p>{meeting.source_segments?.find(parent => parent.id === s.parent_source_id)?.text}</p><small className="muted">Characters {s.source_start}–{s.source_end}</small></details>}</div></article>)}</section>
       </>}
+      {tab === 'people' && <ConfidentialSetting meetingId={meeting.id} confidential={Boolean(meeting.confidential)} canOrganize={Boolean(access?.can_organize)} onChanged={onChanged}/>}
       {tab === 'people' && <MeetingMembers meetingId={meeting.id} canOrganize={Boolean(access?.can_organize)} directory={directory} onDeleted={() => { void refresh(); navigate('/'); }}/>}
       {tab === 'details' && <>
         <section className="panel bert-summary"><div className="row"><div><h2>BERT dialogue analysis</h2><p className="muted">{health.bert.status}{health.bert.stage ? ` · ${health.bert.stage}` : ''}</p></div>{access?.can_organize && <button className="primary" disabled={busy !== null} onClick={() => void run('bert', 'classify')}>{busy === 'bert' ? 'Processing locally…' : 'Analyze with BERT'}<Cpu size={17} aria-hidden="true"/></button>}</div>

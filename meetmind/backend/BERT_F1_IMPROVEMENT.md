@@ -1,5 +1,7 @@
 # BERT-base macro F1 improvement: Colab handoff
 
+> **Outcome (29 November 2026):** this study was prepared but not run to completion on a GPU, so it has no result. The 0.73 target was not reached; the serving model scores test macro F1 0.527. See [the target status](BERT.md#status-of-the-073-macro-f1-target).
+
 Branch: `feat/bert-base-f1-improvement`, based on the latest non-Meet core
 `a769929`. Google Meet work remains separate. The existing serving weights
 and their reported metrics remain unchanged until a new result is verified.

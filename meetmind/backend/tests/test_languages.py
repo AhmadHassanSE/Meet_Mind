@@ -199,3 +199,35 @@ def test_multilingual_proposals_attach_source_text_in_server(monkeypatch,source_
 @pytest.mark.parametrize('text,expected',[("I won't send the report.",'cancellation'),('Main report nhi bhejunga.','cancellation'),('We should send the report.','suggestion')])
 def test_code_switched_negation_and_uncertainty(text,expected):
     assert urdu.kind(text,'commitment')[0]==expected
+
+
+def test_urdu_and_roman_urdu_names_come_from_speakers_and_honorifics():
+    text = 'Ali bhai, Sana sahiba aur Dr. Bilal se baat karo. احمد صاحب کل آئیں گے۔ Theek ji.'
+    found = [(p['text'], p['method']) for p in urdu.people(text, {'Sana'})]
+    assert found == [('Ali', 'honorific'), ('Sana', 'speaker_name'), ('Bilal', 'title'), ('احمد', 'honorific')]
+    for p in urdu.people(text, {'Sana'}):
+        assert text[p['start']:p['end']] == p['text']
+
+
+@pytest.mark.parametrize('text,suggested,owner,extra', [
+    ('Ali bhai, aap report kal bhej dena.', None, 'Ali', []),
+    ('Sana, aap report kal bhej dena.', None, 'Sana', []),
+    ('Omar, aap report kal bhej dena.', None, None, []),  # not a speaker, no honorific
+    ('Omar, aap report kal bhej dena.', 'Omar', 'Omar', ['name_not_detected_in_meeting']),
+    ('Report kal Ali bhai ko bhej dena.', 'Ali', None, []),  # a recipient, not the owner
+])
+def test_roman_urdu_addressee_becomes_the_owner(text, suggested, owner, extra):
+    pytest.importorskip('spacy')
+    prepared = prepare('Sana: Theek hai.\nHamid: ' + text)
+    prepared['input_language'] = 'roman-ur'
+    predictions = [{'source_id': s['id'], 'label': 'sug', 'score': .8} for s in prepared['segments']]
+    units = commitments.source_units(prepared, predictions)
+    speakers = {u['speaker'] for u in units}
+    for unit in units:
+        unit.update(doc=urdu.nlp()(unit['text']), people=urdu.people(unit['text'], speakers), dates=urdu.dates(unit['text']))
+    target = units[-1]
+    proposal = commitments.Proposal(source_id=target['source_id'], quote=text, task='report bhej', owner=suggested,
+                                    deadline=None, kind='request')
+    item = (lambda r: (r['actions'] + r['action_candidates'])[0])(commitments.ground([proposal], units, urdu.nlp()))
+    assert item['owner'] == owner
+    assert all(reason in item['review_reasons'] for reason in extra)

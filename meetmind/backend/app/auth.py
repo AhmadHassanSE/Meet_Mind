@@ -59,6 +59,8 @@ def schema(connection):
         CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, at TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,
             target TEXT, detail TEXT);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS confidential_access (meeting_id TEXT NOT NULL, user_id TEXT NOT NULL,
+            reason TEXT NOT NULL, granted_at TEXT NOT NULL, expires_at TEXT NOT NULL, PRIMARY KEY (meeting_id, user_id));
         CREATE INDEX IF NOT EXISTS members_by_user ON meeting_members(user_id);
         CREATE INDEX IF NOT EXISTS assignments_by_user ON assignments(user_id);
     ''')
@@ -213,17 +215,34 @@ def assignee(connection, meeting_id, item_id):
     return row['user_id'] if row else None
 
 
+def confidential_grant(connection, meeting_id, user_id):
+    """Expiry of an admin's justified access to a confidential meeting, or ``None``."""
+    row = connection.execute('SELECT expires_at FROM confidential_access WHERE meeting_id=? AND user_id=? AND expires_at>?',
+                             (meeting_id, user_id, stamp())).fetchone()
+    return row['expires_at'] if row else None
+
+
 def access(connection, meeting_id, user):
     """Describe what ``user`` may do on a meeting; ``None`` means no visibility."""
-    if not connection.execute('SELECT 1 FROM meetings WHERE id=?', (meeting_id,)).fetchone():
+    row = connection.execute("SELECT json_extract(payload,'$.confidential') AS confidential FROM meetings WHERE id=?",
+                             (meeting_id,)).fetchone()
+    if not row:
         return None
+    confidential = bool(row['confidential'])
     role = membership(connection, meeting_id, user.id)
     owned = assigned_items(connection, meeting_id, user.id)
     organize = role == 'organizer' and user.organizer
     if not (role or owned or user.is_admin):
         return None
+    granted = None
+    if confidential and not (role or owned):
+        # Admins open a confidential meeting only with a recorded reason, for a limited time.
+        granted = confidential_grant(connection, meeting_id, user.id)
+        if not granted:
+            return None
     return {'role': 'organizer' if role == 'organizer' else 'owner' if owned else role or 'admin',
-            'can_organize': organize, 'owned_items': sorted(owned), 'admin_override': user.is_admin and not organize}
+            'can_organize': organize, 'owned_items': sorted(owned), 'admin_override': user.is_admin and not organize,
+            'confidential': confidential, 'confidential_access_until': granted}
 
 
 def require_view(connection, meeting_id, user):
@@ -241,9 +260,15 @@ def require_organize(connection, meeting_id, user):
 
 
 def visible_meeting_ids(connection, user):
-    """``None`` means all meetings (admin)."""
+    """Meeting ids the user can open. Admins see every meeting except confidential ones they are not part of
+    and have not opened with a reason."""
     if user.is_admin:
-        return None
+        return {row['id'] for row in connection.execute(
+            "SELECT m.id FROM meetings m WHERE NOT coalesce(json_extract(m.payload,'$.confidential'),0) "
+            'OR EXISTS (SELECT 1 FROM meeting_members x WHERE x.meeting_id=m.id AND x.user_id=?) '
+            'OR EXISTS (SELECT 1 FROM assignments a WHERE a.meeting_id=m.id AND a.user_id=?) '
+            'OR EXISTS (SELECT 1 FROM confidential_access g WHERE g.meeting_id=m.id AND g.user_id=? AND g.expires_at>?)',
+            (user.id, user.id, user.id, stamp()))}
     return {row[0] for row in connection.execute(
         'SELECT meeting_id FROM meeting_members WHERE user_id=? UNION SELECT meeting_id FROM assignments WHERE user_id=?',
         (user.id, user.id))}

@@ -37,8 +37,8 @@ The drafting graph is `draft → validate → check_facts`. The model sees only 
 Warnings are recalculated after every edit and shown above the draft.
 
 Approval of a commitment and approval of its follow-up are separate decisions.
-Normalized PostgreSQL storage, Slack, Calendar and automatic escalation remain
-later work.
+Drafts the owner leaves undecided for 24 hours are escalated to the meeting organizer (see AUTH.md, "Escalation").
+Normalized PostgreSQL storage, Slack and Calendar remain later work.
 
 ## Run in the integrated checkout
 

@@ -259,3 +259,15 @@ AI-assisted (Claude Code) on `feat/mid1-gaps`:
 - **Cleanups.** Removed the hard-coded `live_meet_validated` flag and the unused `extraction_batches` (its test now covers the real `commitments.batches`).
 
 Verified: 337 backend tests passed; `npm run build`; all seven browser smokes passed (four on a scratch database with real Ollama; smoke-roles now covers the reassignment).
+
+## 29 November 2026 - summary, coreference, Urdu names, confidential meetings, escalation, BERT target status
+
+AI-assisted (Claude Code) on `feat/mid1-gaps`:
+- **Meeting summary (scope 2.1).** `POST /api/meetings/{id}/summary` and a Summary tab. Points must cite transcript turns and pass name, number and word-overlap checks, or they are dropped and listed; the overview may only use kept points; action items come from approved commitments. Real `llama3.2` on a four-turn meeting produced five grounded points (first: "The product launch date was moved from February to March.") and an overview. One overstatement remained ("two contractors will be hired" for "the budget allows two contractors"), so the page asks readers to check important points.
+- **Coreference for pronoun owners.** Exactly-one-candidate rules for "you" (named addressee, accepting reply, two-person meeting) and "he/she/they" (one person named nearby); never uses gender; always flagged for review. With real extraction, "Can you send the revised slides…?" / "Yes, will do." → owner Ali (`coreference_reply`). The 3B model did not propose third-person commitments ("He will send…") in two attempts, so that rule is covered by unit tests only.
+- **Urdu/Roman Urdu names.** Speaker names plus honorific/title rules with exact offsets. With real extraction, "Ali bhai, aap report kal tak bhej dena." → owner Ali, deadline resolved.
+- **Confidential meetings.** Organizer flag; non-member admins need a recorded reason for one hour of audited access.
+- **24-hour escalation (scope 4.3).** Owner-undecided drafts become decidable by the organizer; recorded and audited; editing restarts the wait; `MEETMIND_ESCALATION_HOURS` (0 disables).
+- **BERT target.** Authoritative status in `BERT.md`: 0.73 not reached (test macro F1 0.527). Ready-to-adapt report passages in `docs/mid1-report-notes.md` (the report itself was not edited).
+
+Verified: 358 backend tests passed; `npm run build`; all eight browser smokes passed, including the new `smoke-summary-ui` (real backend on a scratch database, real Ollama).

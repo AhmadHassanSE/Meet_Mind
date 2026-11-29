@@ -40,6 +40,28 @@ explicitly to use another saved checkpoint. The old pilot remains available
 locally; weights are transferred separately from Git. Restart the backend
 after changing the checkpoint.
 
+## Status of the 0.73 macro F1 target
+
+**The target of macro F1 ≥ 0.73 on the 15 AMI dialogue-act classes was not reached.** This is the authoritative statement; other documents refer here.
+
+| Measurement | Macro F1 | Accuracy | Where |
+|---|---:|---:|---|
+| Validation (used to select the model) | 0.529 | 0.631 | `reports/bert-base-comparison-v1` |
+| **Held-out test, run once** | **0.527** | **0.663** | `reports/bert-base-test-v1` |
+| Keyword rule baseline, same test rows | 0.261 | | `reports/bert-base-test-v1` |
+| TF-IDF + logistic regression, same test rows | 0.326 | | `reports/bert-base-test-v1` |
+| Five AMI validation meetings through the app | 0.551 | 0.631 | `reports/real-meeting-audit-2026-11-29-bert-base` |
+
+Why the target was missed:
+- Macro F1 gives each of the 15 classes equal weight, and several are rare (be.neg has 69 training and 26 test examples; el.und 152 and 34). These classes score low and pull the average down, while frequent classes score much higher (Inform: test F1 0.767).
+- Published 15-class AMI work mostly reports accuracy, roughly 0.65–0.75. This model's test accuracy of 0.663 is in that range, but the split here is custom and session-disjoint, so the numbers are not directly comparable.
+- A further improvement study (more context, other learning rates) was prepared (`BERT_F1_IMPROVEMENT.md`) but not run to completion on a GPU, so it has no result.
+
+What the project does about it:
+- BERT is only a signal. The local language model proposes commitments, spaCy grounds them in exact transcript text, and **a person reviews every item** before anything is drafted or sent.
+- Scores are calibrated (temperature 1.228; test calibration error 0.106 → 0.043), and low-score or close-call labels are flagged for review.
+- The test split has been used once. Any new model must be selected on validation only and reported as a second test evaluation.
+
 ## Environment (PowerShell, from this backend directory)
 
 An existing server locked the reference environment's tokenizers DLL during

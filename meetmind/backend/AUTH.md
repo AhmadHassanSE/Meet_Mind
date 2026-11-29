@@ -76,10 +76,20 @@ Approvals record `approved_by`, and every history entry records `actor_id` and
 | `GET/POST/DELETE /api/meetings/{id}/members` | View / meeting organizer |
 | `DELETE /api/meetings/{id}` | Meeting organizer |
 | `GET /api/artifacts?awaiting_me=true` | Drafts the caller must decide |
-| `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `/api/admin/organizer-requests`, `/api/admin/audit`, `/api/admin/settings`, `POST /api/admin/meetings/{id}/organizer` | Admin |
+| `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `/api/admin/organizer-requests`, `/api/admin/audit`, `/api/admin/settings`, `GET /api/admin/meetings`, `POST /api/admin/meetings/{id}/organizer` | Admin |
+| `PATCH /api/meetings/{id}/confidential` | Organizer marks a meeting confidential or removes the flag |
+| `POST /api/admin/meetings/{id}/access` | Admin opens a confidential meeting with a reason |
+
+## Confidential meetings
+
+An organizer can mark a meeting **confidential** (People tab). Its organizers, members and item owners keep their access. An admin who is not part of the meeting no longer sees it in the meeting list, the follow-up list, the workflow or the meeting page. Admin → Meetings still lists it, so it can be reassigned. To open it, the admin must enter a reason of at least 10 characters. Access then lasts `MEETMIND_CONFIDENTIAL_ACCESS_MINUTES` (default 60), and the reason, the opening and every view are written to the audit log. Removing the flag restores normal admin visibility; marking it again cancels earlier openings.
+
+## Escalation
+
+A follow-up draft that its owner has not decided within `MEETMIND_ESCALATION_HOURS` (default 24; `0` turns it off) is escalated: the meeting's organizer can then approve or reject it as well, and it appears in their "My approvals". The owner can still decide. The escalation is recorded on the draft and in the audit log, and an approval made this way is marked `via_escalation`. Editing the draft starts a new waiting period. Drafts without a linked owner never escalate, because the organizer already decides them. The check runs whenever approval lists are loaded or a decision is made, and every five minutes in the background. Notification is in-app only; no email is sent.
 
 ## Not included yet
 
 Single sign-on, email verification and email-based password reset (an admin
-resets passwords), automatic 24-hour escalation, confidential meetings, and
-multiple organizations per installation.
+resets passwords), email notification of escalations, and multiple
+organizations per installation.

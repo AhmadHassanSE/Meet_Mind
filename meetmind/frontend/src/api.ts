@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 
 export type Me = { id: string; email: string; name: string; role: 'member' | 'organizer'; is_admin: boolean;
   organizer_request: { id: string; status: string; reason: string; note: string | null; created_at: string } | null };
-export type Access = { role: 'organizer' | 'owner' | 'viewer' | 'admin'; can_organize: boolean; owned_items: string[]; admin_override: boolean };
+export type Access = { role: 'organizer' | 'owner' | 'viewer' | 'admin'; can_organize: boolean; owned_items: string[]; admin_override: boolean;
+  confidential?: boolean; confidential_access_until?: string | null };
 export type DirectoryUser = { id: string; name: string; email: string; role: string };
 
 export const SIGNED_OUT = 'meetmind:signed-out';

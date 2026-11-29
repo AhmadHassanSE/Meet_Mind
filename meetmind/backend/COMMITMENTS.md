@@ -2,7 +2,7 @@
 
 `POST /api/meetings/{id}/extract` now runs the local fine-tuned BERT dialogue classifier, spaCy English parsing/NER plus deadline rules, and Ollama structured proposal extraction. BERT signals are supplied for all utterances; offers/suggestions are not treated as confirmed commitments and low BERT scores do not exclude a turn. This change does not retrain BERT or calibrate confidence.
 
-Prepared children are rejoined within their original speaker turn so task and deadline context survive token segmentation. Source turns above 6,000 characters use prepared children instead. Legacy oversized turns fail explicitly. Ollama receives bounded batches with one-turn overlap when space permits. Cross-batch general discourse/coreference remains limited; cancellation reconciliation inspects later source sentences across the entire meeting, including sentences omitted by Ollama.
+Prepared children are rejoined within their original speaker turn so task and deadline context survive token segmentation. Source turns above 6,000 characters use prepared children instead. Legacy oversized turns fail explicitly. Ollama receives bounded batches with one-turn overlap when space permits. Coreference is limited to the owner rules below; cancellation reconciliation inspects later source sentences across the entire meeting, including sentences omitted by Ollama.
 
 Every proposal must identify a supplied source ID and quote an exact contiguous substring of that source turn. Invalid IDs, quotes, schema or truncated model output fail the extraction without replacing saved results. Task wording must have lexical support in the quote, but this does not establish semantic correctness. All accepted results remain proposals requiring review.
 
@@ -53,6 +53,22 @@ The meeting page shows evidence and review details, separates action candidates,
 and highlights possible cancellations. Existing records receive stable item IDs
 when opened. Accepted cross-turn assignments, date normalization and labelled
 end-to-end precision/recall evaluation remain future work.
+
+## Owners from pronouns (coreference)
+
+When the owner is a pronoun, a conservative rule (`resolve_pronoun` in `app/commitments.py`) proposes a person only when exactly one fits:
+- **"you"**: a person named earlier in the same turn ("Sara, about the slides: can you send them?"); otherwise the next speaker if they accept ("Can you send it?" / "Yes, will do"); otherwise the other person in a two-person meeting.
+- **"he/she/they"**: the only person named earlier in the same turn or in the two turns before.
+
+It never uses gender to choose, because a name does not tell anyone's pronouns. "We" stays unresolved. If two or more people fit, the owner stays empty with `ambiguous_owner_pronoun`. A resolved owner gets the review reason `owner_from_coreference_check`. The local 3B model rarely proposes commitments made on someone else's behalf ("he will send it"), so in practice the "you" rules matter most. English only.
+
+## Urdu and Roman Urdu names
+
+spaCy's English NER is not used for Urdu. Names come from `urdu.people`: meeting speaker names found in the text, plus names marked by an honorific (Ali bhai, Sana sahiba, احمد صاحب) or a title (Dr. Bilal), with exact character offsets. A detected name that opens a request ("Ali bhai, aap report bhej dena") becomes the owner. A name the model suggests that is neither a speaker nor detected gets `name_not_detected_in_meeting`. Naming someone later in the sentence (a recipient) never makes them the owner. These are rules, not a trained model, and every Urdu item is reviewed.
+
+## Meeting summary
+
+`POST /api/meetings/{id}/summary` (organizer) asks the local model for up to five key points per part of the transcript, each citing the turns it relies on, then a two-to-three sentence overview of the kept points (`app/summary.py`). A point is dropped and listed when it cites an unknown turn, contains a number or name that is not in its cited turns, or shares too few content words with them. The overview is removed if it adds a name or number that is not in the points. Urdu meetings are summarised from the stored English translation and labelled as such. Action items are never summarised by the model: the Summary tab lists the approved commitments. The checks cannot catch every overstatement (for example "will be hired" for "the budget allows"), so the page asks readers to check important points against the transcript.
 
 ## Human review
 

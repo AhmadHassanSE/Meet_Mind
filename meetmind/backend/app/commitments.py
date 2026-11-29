@@ -110,6 +110,7 @@ def source_units(meeting, predictions):
 
 def annotate(units):
     nlp, matcher = load_nlp()
+    speakers = {u['speaker'] for u in units if u.get('speaker')}
     with _nlp_lock:
         for unit, doc in zip(units, nlp.pipe([u['text'] for u in units], batch_size=32)):
             unit['doc'] = doc
@@ -126,7 +127,8 @@ def annotate(units):
                              for a, b, method in sorted(selected)]
             if unit.get('language','en') != 'en':
                 unit['doc'] = urdu.nlp()(unit['text'])
-                unit['people'] = []  # English NER is not evidence for Urdu names.
+                # English NER is not evidence for Urdu names; use speaker names and honorific rules.
+                unit['people'] = urdu.people(unit['text'], speakers)
                 unit['dates'] = urdu.dates(unit['text'])
     return nlp
 
@@ -320,6 +322,58 @@ def resolve_owner(proposal, unit, doc, task_doc, speakers=frozenset()):
     return None, 'unresolved', ['owner_missing']
 
 
+AGREEMENT = re.compile(r"^\W*(?:yes|yeah|yep|sure|okay|ok|will do|on it|of course|absolutely|no problem|got it|done|"
+                       r"haan|han|ji|jee|theek|thik)\b", re.I)
+THIRD_PERSON = {'he', 'she', 'they', 'him', 'her', 'them'}
+
+
+def named_people(unit, speakers, end=None):
+    """Person names mentioned in a turn (spaCy PERSON or a meeting speaker's name), optionally before ``end``."""
+    text = unit['text'] if end is None else unit['text'][:end]
+    names = [p['text'] for p in unit.get('people', []) if end is None or p['end'] <= end]
+    names += [s for s in speakers if re.search(r'(?<!\w)' + re.escape(s) + r'(?!\w)', text)]
+    return names
+
+
+def resolve_pronoun(proposal, unit, doc, units, speakers):
+    """Conservative coreference for a pronoun owner. Returns ``(owner, method)`` only when exactly one person
+    fits; never uses gender, since a name does not tell anyone's pronouns. The result is still reviewed."""
+    pronouns = {t.lower_ for t in doc if t.dep_ in {'nsubj', 'nsubjpass'}} & ({'you'} | THIRD_PERSON)
+    if len(pronouns) != 1:
+        return None
+    pronoun = pronouns.pop()
+    speaker = (unit.get('speaker') or '').lower()
+    position = next(i for i, u in enumerate(units) if u is unit)
+    start = unit['text'].find(proposal.quote)
+
+    def one(names):
+        distinct = {n.strip().lower(): n.strip() for n in names
+                    if n and n.strip().lower() not in DISCOURSE and n.strip().lower() != speaker}
+        return next(iter(distinct.values())) if len(distinct) == 1 else None
+
+    if pronoun == 'you':
+        # 1. Addressed by name earlier in the same turn: "Sara, about the slides: can you send them?"
+        named = one(named_people(unit, speakers, start))
+        if named:
+            return named, 'coreference_addressee'
+        # 2. The next speaker accepts: "Can you send them?" / "Sure, I will."
+        following = units[position + 1] if position + 1 < len(units) else None
+        if (following and following.get('speaker') and following['speaker'].lower() != speaker
+                and AGREEMENT.match(following['text'])):
+            return following['speaker'], 'coreference_reply'
+        # 3. Only two people in the meeting: "you" is the other one.
+        others = one(speakers)
+        if others and len(speakers) == 2:
+            return others, 'coreference_two_party'
+        return None
+    # "He/She/They will send it": exactly one person named in this turn before the quote or in the two turns before.
+    names = named_people(unit, speakers, start)
+    for previous in units[max(0, position - 2):position]:
+        names += named_people(previous, speakers)
+    named = one(names)
+    return (named, 'coreference_antecedent') if named else None
+
+
 def evidence(unit, quote, offset=None):
     a = unit['text'].index(quote) if offset is None else offset
     b = a + len(quote)
@@ -412,7 +466,12 @@ def ground(proposals, units, nlp):
             else:
                 discarded.append({'task': proposal.task, 'source_id': proposal.source_id, 'reason': 'task_has_no_lexical_support'})
                 continue
-        owner, owner_method, owner_reasons = urdu.owner(proposal,unit) if multilingual else resolve_owner(proposal, unit, doc, task_doc, speakers)
+        owner, owner_method, owner_reasons = urdu.owner(proposal,unit,speakers) if multilingual else resolve_owner(proposal, unit, doc, task_doc, speakers)
+        if not multilingual and owner is None and 'ambiguous_owner_pronoun' in owner_reasons:
+            resolved = resolve_pronoun(proposal, unit, doc, units, speakers)
+            if resolved:
+                owner, owner_method = resolved
+                owner_reasons = [r for r in owner_reasons if r != 'ambiguous_owner_pronoun'] + ['owner_from_coreference_check']
         reasons.extend(owner_reasons)
         dates = [d for d in unit['dates'] if d['text'] in proposal.quote]
         deadline = proposal.deadline.strip() if proposal.deadline else None

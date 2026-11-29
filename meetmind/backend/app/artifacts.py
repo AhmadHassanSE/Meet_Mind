@@ -5,6 +5,7 @@ from datetime import date,datetime,timezone
 import hashlib
 import json
 import logging
+import os
 from typing import Annotated,Literal
 from uuid import uuid4
 
@@ -17,6 +18,19 @@ from . import artifact_graph,artifact_policy,auth
 
 
 def now():return datetime.now(timezone.utc).isoformat()
+
+
+def escalation_hours():
+    """Hours a draft may wait for its owner before the organizer can decide it (scope 4.3); 0 disables."""
+    try:return max(0.0,float(os.getenv('MEETMIND_ESCALATION_HOURS','24')))
+    except ValueError:return 24.0
+
+
+def waiting_since(record):
+    """When the current content started waiting for a decision."""
+    for entry in reversed(record.get('history',[])):
+        if entry['action'] in {'draft_generated','edited'}:return entry['at']
+    return record.get('created_at') or record.get('updated_at')
 
 
 def address(value):
@@ -116,6 +130,9 @@ def rights(c,record,user,approver='owner'):
     owner=auth.assignee(c,record['meeting_id'],record['source']['commitment_id'])
     edit=meeting_access['can_organize'] or owner==user.id
     decide=owner==user.id if owner and approver=='owner' else meeting_access['can_organize']
+    # After escalation the organizer may also decide; the owner still can.
+    escalated=bool(record.get('escalation')) and record['status']=='draft'
+    decide=decide or (escalated and meeting_access['can_organize'])
     return {'can_edit':edit,'can_decide':decide,'assignee_id':owner,'can_organize':meeting_access['can_organize'],
             'can_override':user.is_admin and not decide}
 
@@ -294,6 +311,7 @@ class Service:
     def mutate(self,artifact_id,data,user,decision=False):
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE')
+            if decision:self.escalate_due(c)
             record=self.read(c,artifact_id)
             viewed=self.view(c,record)
             rule=viewed['policy']
@@ -318,7 +336,8 @@ class Service:
                     if any(p['by']==user.id for p in partial):
                         raise HTTPException(409,'Policy requires a second, different person to approve this draft')
                     approvers=partial+[{'by':user.id,'label':user.label,'at':now(),
-                                        'content_sha256':content_hash(record),'admin_override':override}]
+                                        'content_sha256':content_hash(record),'admin_override':override,
+                                        'via_escalation':bool(record.get('escalation')) and user.id!=allowed['assignee_id'] and not override}]
                     if len(approvers)<rule['approvals_required']:
                         record.update(partial_approvals=approvers,revision=record['revision']+1)
                         event(record,'approved_awaiting_second_approver',data.note,user,admin_override=override)
@@ -338,9 +357,37 @@ class Service:
                     record['draft_warnings']=artifact_graph.check_facts(data.model_dump(),record['draft_context'])
                 record.update(**data.model_dump(exclude={'revision'}),status='draft',approval=None,
                               partial_approvals=[],revision=record['revision']+1)
+                record.pop('escalation',None)  # new content starts a new waiting period
                 event(record,'edited','Editing requires a new approval',user)
             write(c,record)
             return self.view(c,record,user)
+
+    def escalate_due(self,c=None):
+        """Escalate owner-decided drafts left undecided past the limit; returns the escalated ids."""
+        hours=escalation_hours()
+        if not hours:return []
+        if c is None:
+            with self.connect() as connection:
+                connection.execute('BEGIN IMMEDIATE')
+                return self.escalate_due(connection)
+        cutoff=datetime.now(timezone.utc).timestamp()-hours*3600
+        escalated=[]
+        for row in c.execute("SELECT payload FROM artifacts WHERE json_extract(payload,'$.status')='draft' "
+                             "AND json_extract(payload,'$.escalation') IS NULL").fetchall():
+            record=json.loads(row['payload'])
+            since=waiting_since(record)
+            owner=auth.assignee(c,record['meeting_id'],record['source']['commitment_id'])
+            # Without a linked owner the organizer already decides; nothing to escalate.
+            if not since or not owner or datetime.fromisoformat(since).timestamp()>cutoff:continue
+            organizers=[r[0] for r in c.execute("SELECT user_id FROM meeting_members WHERE meeting_id=? AND role='organizer'",
+                                                (record['meeting_id'],))]
+            record['escalation']={'at':now(),'waiting_since':since,'hours':hours,'owner_id':owner,'organizer_ids':organizers}
+            event(record,'escalated_to_organizer',f'No decision from the owner within {hours:g} hours; the organizer may now decide')
+            auth.audit(c,None,'draft_escalated',record['id'],{'meeting_id':record['meeting_id'],'owner_id':owner,
+                                                             'organizer_ids':organizers,'waiting_since':since})
+            write(c,record)
+            escalated.append(record['id'])
+        return escalated
 
     def recover(self):
         with self.connect() as c:
@@ -369,6 +416,7 @@ def build_router(service):
     @router.get('/api/artifacts')
     def listing(meeting_id:str|None=None,awaiting_me:bool=False,user:auth.User=Depends(auth.current_user)):
         # awaiting_me: drafts this user is the designated decider for, not yet decided.
+        service.escalate_due()
         with service.connect() as c:
             visible=auth.visible_meeting_ids(c,user)
             rows=c.execute('SELECT payload FROM artifacts'+(' WHERE meeting_id=?' if meeting_id else '')+' ORDER BY rowid DESC',

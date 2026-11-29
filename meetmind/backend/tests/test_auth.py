@@ -141,7 +141,8 @@ def test_visibility_owner_rights_and_admin_audit(team):
     # The owner sees the meeting but cannot run organizer actions.
     assert [m['id'] for m in sara.get('/api/meetings').json()] == [meeting_id]
     seen = sara.get('/api/meetings/' + meeting_id).json()
-    assert seen['access'] == {'role': 'owner', 'can_organize': False, 'owned_items': ['item-1'], 'admin_override': False}
+    assert seen['access'] == {'role': 'owner', 'can_organize': False, 'owned_items': ['item-1'], 'admin_override': False,
+                              'confidential': False, 'confidential_access_until': None}
     assert seen['actions'][0]['assignee']['email'] == 'sara@example.com' and seen['actions'][0]['owner'] == 'Sara'
     assert sara.post(f'/api/meetings/{meeting_id}/extract').status_code == 403
     assert sara.delete('/api/meetings/' + meeting_id).status_code == 403

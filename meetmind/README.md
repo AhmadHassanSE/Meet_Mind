@@ -109,7 +109,8 @@ are kept separate from confirmed action commitments and Ollama extraction.
 
 A new [BERT-base macro F1 improvement study](backend/BERT_F1_IMPROVEMENT.md)
 provides three resumable Colab candidates targeting 0.73 macro F1 on the unchanged
-15-class split. The target has not been measured as achieved; the current model
+15-class split. **Outcome: the 0.73 target was not reached** (held-out test macro F1 0.527; see
+[the target status](backend/BERT.md#status-of-the-073-macro-f1-target)). The current model
 and its reported score remain unchanged until returned GPU results are verified.
 
 The four upload tabs support:

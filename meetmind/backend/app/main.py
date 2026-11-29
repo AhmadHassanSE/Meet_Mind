@@ -1,4 +1,5 @@
 """Local-only meeting ingestion and Ollama extraction foundation."""
+import asyncio
 import json
 import html
 import os
@@ -10,6 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -18,11 +20,11 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from .ingestion import IngestionError, parse_text, parse_transcript, docx_text, MAX_TEXT_BYTES
 from .preprocessing import prepare
 from .media import AUDIO_FORMATS, VIDEO_FORMATS, MAX_MEDIA_BYTES, MODEL_NAME, ffmpeg_path, transcribe_media
-from . import auth, bert, commitments, deadlines, review, languages, artifacts, workflow
+from . import auth, bert, commitments, deadlines, review, languages, artifacts, summary, workflow
 from .auth import User
 from .connectors import meet, bot, gmail as gmail_connector, jira as jira_connector
 
@@ -45,7 +47,18 @@ async def lifespan(application):
     bot_manager.recover()
     artifact_service.recover()
     workflow_service.recover()
+
+    async def escalate_periodically():
+        # Lists and decisions also check, so this only matters while nobody uses the app.
+        while True:
+            await asyncio.sleep(300)
+            try:
+                await asyncio.to_thread(artifact_service.escalate_due)
+            except Exception:
+                logging.exception('Draft escalation check failed')
+    escalator = asyncio.create_task(escalate_periodically())
     yield
+    escalator.cancel()
     await bot_manager.shutdown()
 
 
@@ -281,6 +294,24 @@ class OrganizerInput(BaseModel):
     user_id: str = Field(min_length=1, max_length=64)
 
 
+class ConfidentialInput(BaseModel):
+    confidential: bool
+
+
+class AccessReason(BaseModel):
+    reason: str = Field(min_length=10, max_length=1000)
+
+    @field_validator('reason')
+    @classmethod
+    def meaningful(cls, value):
+        if len(value.strip()) < 10:
+            raise ValueError('Explain why you need to open this meeting (at least 10 characters)')
+        return value.strip()
+
+
+CONFIDENTIAL_ACCESS_MINUTES = int(os.getenv('MEETMIND_CONFIDENTIAL_ACCESS_MINUTES', '60'))
+
+
 def active_user(connection, user_id):
     row = connection.execute('SELECT * FROM users WHERE id=? AND active=1', (user_id,)).fetchone()
     if not row:
@@ -387,12 +418,77 @@ def admin_meetings(admin: User = Depends(auth.admin_user)):
                 "SELECT m.meeting_id, u.id, u.name, u.email FROM meeting_members m JOIN users u ON u.id=m.user_id "
                 "WHERE m.role='organizer' ORDER BY u.name COLLATE NOCASE"):
             organizers.setdefault(row['meeting_id'], []).append({'id': row['id'], 'name': row['name'], 'email': row['email']})
+        grants = {row['meeting_id']: row['expires_at'] for row in connection.execute(
+            'SELECT meeting_id, expires_at FROM confidential_access WHERE user_id=? AND expires_at>?', (admin.id, auth.stamp()))}
     result = []
     for row in rows:
         meeting = json.loads(row['payload'])
         result.append({'id': row['id'], 'title': meeting.get('title', ''), 'created_at': meeting.get('created_at'),
-                       'organizers': organizers.get(row['id'], [])})
+                       'organizers': organizers.get(row['id'], []), 'confidential': bool(meeting.get('confidential')),
+                       'access_until': grants.get(row['id'])})
     return result
+
+
+@app.post('/api/admin/meetings/{meeting_id}/access')
+def open_confidential(meeting_id: str, data: AccessReason, admin: User = Depends(auth.admin_user)):
+    """Time-limited, audited admin access to a confidential meeting."""
+    with connect() as connection:
+        connection.execute('BEGIN IMMEDIATE')
+        row = connection.execute('SELECT payload FROM meetings WHERE id=?', (meeting_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Meeting not found')
+        if not json.loads(row['payload']).get('confidential'):
+            raise HTTPException(409, 'This meeting is not confidential; admins can already open it')
+        expires = auth.stamp(auth.now() + timedelta(minutes=CONFIDENTIAL_ACCESS_MINUTES))
+        connection.execute('INSERT OR REPLACE INTO confidential_access VALUES (?,?,?,?,?)',
+                           (meeting_id, admin.id, data.reason, auth.stamp(), expires))
+        auth.audit(connection, admin, 'confidential_meeting_opened', meeting_id,
+                   {'reason': data.reason, 'expires_at': expires})
+    return {'meeting_id': meeting_id, 'access_until': expires}
+
+
+@app.patch('/api/meetings/{meeting_id}/confidential')
+def set_confidential(meeting_id: str, data: ConfidentialInput, user: User = Depends(auth.current_user)):
+    """Organizers mark a meeting confidential: admins then need a recorded reason to open it."""
+    with connect() as connection:
+        connection.execute('BEGIN IMMEDIATE')
+        auth.require_organize(connection, meeting_id, user)
+        meeting = json.loads(connection.execute('SELECT payload FROM meetings WHERE id=?', (meeting_id,)).fetchone()['payload'])
+        if bool(meeting.get('confidential')) != data.confidential:
+            meeting['confidential'] = data.confidential
+            connection.execute('UPDATE meetings SET payload=? WHERE id=?', (json.dumps(meeting), meeting_id))
+            # Earlier admin openings do not carry over to a newly confidential meeting.
+            connection.execute('DELETE FROM confidential_access WHERE meeting_id=?', (meeting_id,))
+            auth.audit(connection, user, 'meeting_marked_confidential' if data.confidential else 'meeting_confidential_removed', meeting_id)
+    return present(get_meeting(meeting_id), user)
+
+
+@app.post('/api/meetings/{meeting_id}/summary')
+async def summarise_meeting(meeting_id: str, user: User = Depends(auth.current_user)):
+    """Generate a grounded summary (scope 2.1); every point cites transcript turns."""
+    authorize(meeting_id, user, organize=True)
+    meeting = get_meeting(meeting_id)
+    turns, note = summary.english_turns(meeting)
+    try:
+        if note == 'translation_needed':
+            translated = await languages.translate(meeting['segments'], OLLAMA_URL, MULTILINGUAL_MODEL)
+            turns, note = [{'source_id': s['id'], 'speaker': s.get('speaker'), 'text': s['text']} for s in translated], 'from_machine_translation'
+        result = await summary.summarise(meeting, OLLAMA_URL, OLLAMA_MODEL, turns, note)
+    except summary.SummaryUnavailable as error:
+        raise HTTPException(503, str(error)) from error
+    except summary.InvalidSummary as error:
+        raise HTTPException(502, str(error)) from error
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(503, 'Local translation failed. Check Ollama and OLLAMA_MULTILINGUAL_MODEL.') from error
+    with connect() as connection:
+        connection.execute('BEGIN IMMEDIATE')
+        row = connection.execute('SELECT payload FROM meetings WHERE id=?', (meeting_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Meeting not found')
+        current = json.loads(row['payload'])
+        current['summary'] = result
+        connection.execute('UPDATE meetings SET payload=? WHERE id=?', (json.dumps(current), meeting_id))
+    return present(current, user)
 
 
 @app.post('/api/admin/meetings/{meeting_id}/organizer')

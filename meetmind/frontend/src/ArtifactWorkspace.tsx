@@ -13,6 +13,7 @@ type Draft = { id: string; meeting_id: string; meeting_title: string; status: st
   approval: { approved_by_label?: string; admin_override?: boolean } | null;
   delivery?: { status: string; detail?: string; sender?: string; message_id?: string; url?: string } | null;
   rights: { can_edit: boolean; can_decide: boolean; can_override: boolean; can_organize: boolean; assignee_id: string | null };
+  escalation?: { at: string; waiting_since: string; hours: number; owner_id: string } | null;
   history: { at: string; action: string; note: string; revision: number; actor?: string; admin_override?: boolean }[] };
 export type DraftSource = { meeting_id: string; commitment: Commitment };
 const labels: Record<string,string> = {drafting:'Generating', draft:'Needs approval', approved:'Approved',
@@ -103,11 +104,12 @@ export function ArtifactWorkspace({source, onMeeting, queue=false}: {source: Dra
       {!drafts.length && <p className="muted">{queue ? 'Nothing is waiting for your approval.' : 'No drafts yet.'}</p>}
       {drafts.map((item,index)=><button className={`artifact-entry spot tone-${tone(item)}${draft?.id===item.id ? ' selected' : ''}`} style={{'--i':Math.min(index,10)} as React.CSSProperties} key={item.id} aria-current={draft?.id===item.id ? 'true' : undefined} onClick={()=>{setDraft(item);setError('');}}>
         <span className="entry-icon" aria-hidden="true">{item.channel==='jira' ? <Ticket size={16}/> : <Mail size={16}/>}</span>
-        <span className="entry-text"><strong>{item.subject || item.source.task}</strong><small>{item.meeting_title} · {labels[item.status] || item.status}{item.rights.can_decide && item.status==='draft' ? ' · your decision' : ''}</small></span>
+        <span className="entry-text"><strong>{item.subject || item.source.task}</strong><small>{item.meeting_title} · {labels[item.status] || item.status}{item.rights.can_decide && item.status==='draft' ? ' · your decision' : ''}{item.escalation && item.status==='draft' ? ' · escalated' : ''}</small></span>
       </button>)}
     </section>
     {!draft && <section className="panel artifact-placeholder"><span className="empty-mark" aria-hidden="true"><Mail size={26}/></span><p className="muted">{drafts.length ? 'Choose a draft on the left to read and decide on it.' : queue ? 'When an owner decision is needed, the draft appears here.' : 'Drafts you create appear here for review.'}</p></section>}
     {draft && <section key={draft.id} className={`panel artifact-detail tone-${tone(draft)}`}><div className="row"><h2>{draft.channel==='jira' ? 'Jira ticket draft' : 'Email draft'}</h2><span className={`pill${tone(draft)==='ok' ? ' ok' : tone(draft)==='bad' ? ' bad' : tone(draft)==='wait' ? ' warning' : ' quiet'}`}>{draft.status==='approved' && !draft.approval_valid ? 'Approval outdated' : labels[draft.status] || draft.status}</span></div>
+      {draft.escalation && draft.status==='draft' && <p className="escalation-note" role="note">Escalated {new Date(draft.escalation.at).toLocaleString()}: the owner did not decide within {draft.escalation.hours} hours, so the meeting organizer can now approve or reject it too.</p>}
       <p className="muted">Action item: <span dir="auto">{draft.source.task}</span></p>
       <p className="muted">Owner: {draft.source.owner || 'Unresolved'} · Due: {draft.source.deadline || 'Unresolved'}</p>
       {draft.source.evidence.map((e,i)=><blockquote dir="auto" key={i}>{e.quote}</blockquote>)}

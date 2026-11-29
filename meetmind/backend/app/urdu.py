@@ -50,12 +50,46 @@ def kind(quote, proposed):
     return proposed,[]
 
 
-def owner(proposal,unit):
+# Name detection: meeting speaker names plus honorific/title patterns. Not a trained NER model.
+HONORIFIC=r'(?:bhai|bhaai|sahab|sahib|saab|sahiba|baji|apa|aapa|ji|jee)'
+ROMAN_HONORIFIC=re.compile(r'(?<!\w)([A-Z][a-z]{2,})\s+'+HONORIFIC+r'(?!\w)')
+TITLE=re.compile(r'(?<!\w)(?:Mr|Ms|Mrs|Dr|Sir|Madam|Miss)\.?\s+([A-Z][a-z]{2,})(?!\w)')
+URDU_HONORIFIC=re.compile(r'([؀-ۿ]{2,})\s+(?:صاحب|صاحبہ|بھائی|باجی|آپا)(?![؀-ۿ])')
+NOT_NAMES={'theek','thik','haan','han','acha','accha','achha','shukriya','jee','ji','sab','sir','madam','bas','chalo','bilkul','jani'}
+
+
+def people(text,speakers=()):
+    """Person mentions with exact offsets: speaker names found in the text, then names marked by an
+    honorific (Ali bhai, Sana sahiba, احمد صاحب) or a title (Dr. Bilal). Always reviewed by a person."""
+    found={}
+    for name in speakers:
+        if name:
+            for match in re.finditer(r'(?<!\w)'+re.escape(name)+r'(?!\w)',text,re.I):
+                found[(match.start(),match.end())]=(match[0],'speaker_name')
+    for pattern in (ROMAN_HONORIFIC,TITLE,URDU_HONORIFIC):
+        for match in pattern.finditer(text):
+            name=match[1]
+            if name.lower() in STOP|AMBIGUOUS|NOT_NAMES:continue
+            span=(match.start(1),match.end(1))
+            if not any(a<span[1] and span[0]<b for a,b in found):
+                found[span]=(name,'honorific' if pattern is not TITLE else 'title')
+    return [{'text':name,'start':a,'end':b,'method':method} for (a,b),(name,method) in sorted(found.items())]
+
+
+def owner(proposal,unit,speakers=()):
     if FIRST.search(proposal.quote) and unit['speaker'] and proposal.kind=='commitment' and not negated(proposal.quote) and not CANCEL.search(proposal.quote):
         return unit['speaker'],'speaker',['urdu_owner_rule_requires_review']
+    known={p['text'].lower() for p in unit.get('people',[])}|{s.lower() for s in speakers if s}
     candidate=(proposal.owner or '').strip()
+    if not candidate or candidate.lower() in AMBIGUOUS or not re.match(r'\s*'+re.escape(candidate)+r'(?!\w)',proposal.quote,re.I):
+        # The model gave no usable name: a detected person who opens the quote is addressed ("Ali bhai, aap ...").
+        opening=[p for p in people(proposal.quote,speakers) if not proposal.quote[:p['start']].strip()]
+        candidate=opening[0]['text'] if opening else candidate
     if candidate and candidate.lower() not in AMBIGUOUS:
         # Merely naming a recipient later in the sentence does not assign them work.
         match=re.match(r'\s*('+re.escape(candidate)+r')(?!\w)',proposal.quote,re.I)
-        if match:return match[1],'explicit_name',['urdu_owner_rule_requires_review']
+        if match:
+            reasons=['urdu_owner_rule_requires_review']
+            if match[1].lower() not in known:reasons.append('name_not_detected_in_meeting')
+            return match[1],'explicit_name',reasons
     return None,'unresolved',['owner_missing_or_ambiguous']
