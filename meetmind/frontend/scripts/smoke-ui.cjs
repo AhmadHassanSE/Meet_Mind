@@ -43,7 +43,7 @@ const { signIn } = require('./smoke-session.cjs');
       console.log('Real BERT inference, result persistence and mobile layout verified through the browser.');
     }
     await page.getByRole('link', { name: 'Add meeting' }).click();
-    for (const name of ['Audio', 'Meeting recording']) {
+    for (const name of ['Audio', 'Video recording']) {
       await page.getByRole('tab', { name, exact: true }).click();
       const transcriptionHelp = page.getByLabel('Local transcription information', { exact: true });
       await transcriptionHelp.waitFor();

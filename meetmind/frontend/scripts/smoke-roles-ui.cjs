@@ -42,7 +42,7 @@ const { signIn } = require('./smoke-session.cjs');
     await member.getByRole('link', { name: 'Add meeting' }).waitFor();
 
     // The organizer links the commitment to the member, who then sees it as owner.
-    await admin.getByRole('link', { name: 'Meetings' }).click();
+    await admin.getByRole('link', { name: 'Meetings', exact: true }).click();
     await admin.locator('.meeting').filter({ hasText: fixture.title }).click();
     const card = admin.locator(`[data-id="${fixture.actions[0].id}"]`);
     const linked = admin.waitForResponse(r => r.url().endsWith('/assignee'));
@@ -51,7 +51,7 @@ const { signIn } = require('./smoke-session.cjs');
     assert.equal((await linked).status(), 200);
     await card.locator('.item-meta').getByText('Bilal Member', { exact: false }).waitFor();
     await admin.screenshot({ path: path.join(runs, 'roles-organizer-meeting.png'), fullPage: true });
-    await member.getByRole('link', { name: 'Meetings' }).click();
+    await member.getByRole('link', { name: 'Meetings', exact: true }).click();
     await member.reload();
     await member.locator('.meeting').filter({ hasText: fixture.title }).click();
     await member.getByText('You are an owner', { exact: false }).waitFor();
