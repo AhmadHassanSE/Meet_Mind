@@ -27,3 +27,6 @@ runsScreenshots/
 # OS/editor
 .DS_Store
 .vscode/
+
+# Project report (not for GitHub)
+FYP1-FinalReport-F26-111-MeetMind.pdf
