@@ -133,7 +133,7 @@ def annotate(units):
     return nlp
 
 
-def batches(units, limit=4500):
+def batches(units, limit=8000):
     """Keep model responses bounded and overlap one turn for adjacent context."""
     current, size = [], 0
     for unit in units:
