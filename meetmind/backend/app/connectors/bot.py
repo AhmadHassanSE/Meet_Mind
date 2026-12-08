@@ -9,6 +9,8 @@ import logging
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import time
 from uuid import uuid4
 
@@ -23,6 +25,19 @@ from .. import auth
 
 TERMINAL = {'completed','failed','cancelled'}
 PROFILE = Path(os.getenv('MEETMIND_BOT_PROFILE', str(Path(__file__).parents[2]/'.bot-profile')))
+
+
+def chrome_executable():
+    configured = os.getenv('MEETMIND_CHROME_PATH')
+    candidates = [Path(configured)] if configured else []
+    if os.name == 'nt':
+        for root in (os.getenv('PROGRAMFILES'), os.getenv('PROGRAMFILES(X86)'), os.getenv('LOCALAPPDATA')):
+            if root: candidates.append(Path(root)/'Google'/'Chrome'/'Application'/'chrome.exe')
+        command = shutil.which('chrome.exe')
+    else:
+        command = shutil.which('google-chrome') or shutil.which('chromium') or shutil.which('chromium-browser')
+    if command: candidates.append(Path(command))
+    return next((str(path) for path in candidates if path.is_file()), None)
 
 
 def now():
@@ -65,6 +80,7 @@ class BotManager:
         self.controls={}
         self.tasks={}
         self.start_lock=asyncio.Lock()
+        self.login_process=None
 
     def database(self,connection):
         connection.execute('CREATE TABLE IF NOT EXISTS meeting_bots (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
@@ -127,11 +143,33 @@ class BotManager:
     def capabilities(self):
         return {'playwright_installed':importlib.util.find_spec('playwright') is not None,
                 'ffmpeg_available':bool(ffmpeg_path()),'browser':os.getenv('MEETMIND_BOT_BROWSER','chrome'),
+                'google_login_available':bool(chrome_executable()),
                 'max_active_bots':1,'capture':'incoming_webrtc_audio'}
+
+    def google_login(self):
+        if self.tasks: raise HTTPException(429,'Stop the active bot before opening Google sign-in.')
+        if self.login_process and self.login_process.poll() is None:
+            return {'status':'already_open','message':'The Google sign-in window is already open. Sign in there, then close it before starting the bot.'}
+        executable=chrome_executable()
+        if not executable: raise HTTPException(503,'Google Chrome was not found. Set MEETMIND_CHROME_PATH to chrome.exe.')
+        PROFILE.mkdir(parents=True,exist_ok=True)
+        options={'stdin':subprocess.DEVNULL,'stdout':subprocess.DEVNULL,'stderr':subprocess.DEVNULL,'close_fds':True}
+        if os.name=='nt': options['creationflags']=getattr(subprocess,'DETACHED_PROCESS',0)
+        else: options['start_new_session']=True
+        try:
+            self.login_process=subprocess.Popen([executable,f'--user-data-dir={PROFILE}','--no-first-run',
+                '--no-default-browser-check','https://accounts.google.com/'],**options)
+        except OSError as error:
+            logging.exception('Could not open the dedicated Google sign-in window')
+            raise HTTPException(503,'Could not open Google Chrome for sign-in.') from error
+        return {'status':'opened','message':'Sign in to the Google account allowed into this meeting, then close the Chrome window before starting the bot.'}
 
     async def start(self,data,user):
         async with self.start_lock:
             if self.tasks:raise HTTPException(429,'A browser bot is already active. Stop or cancel it first.')
+            if self.login_process and self.login_process.poll() is None:
+                raise HTTPException(409,'Close the Google sign-in Chrome window before starting the bot.')
+            self.login_process=None
             if not self.capabilities()['playwright_installed']:
                 raise HTTPException(503,'Install the backend bot extra: uv sync --extra bot. Google Chrome is also required.')
             if not ffmpeg_path():raise HTTPException(503,'FFmpeg is required to transcribe bot recordings.')
@@ -216,7 +254,7 @@ class BotManager:
                 if not stats['remote_tracks'] or not stats['bytes']:
                     raise RuntimeError('No incoming meeting audio was captured. Check admission and remote speech; no transcript was created.')
                 if stats.get('peak') == 0:
-                    raise RuntimeError('The bot received silent audio throughout the recording. Check that another participant is unmuted and audible in the bot window. No transcript was created.')
+                    raise RuntimeError('Chrome received audio tracks but captured a silent signal. No transcript was created. If participants were speaking, the bot audio capture failed; try MeetMind Capture from the active meeting tab.')
                 await browser.close();browser=None
                 # Queue contention is temporary; retain the completed capture while retrying.
                 response=None
@@ -269,6 +307,9 @@ def build_router(manager):
 
     @router.post('',status_code=201)
     async def start(data:BotInput,user:auth.User=Depends(auth.organizer_user)):return await manager.start(data,user)
+
+    @router.post('/login')
+    def google_login(user:auth.User=Depends(auth.organizer_user)):return manager.google_login()
 
     @router.get('/{bot_id}')
     def detail(bot_id:str,user:auth.User=Depends(auth.current_user)):return manager.owned(bot_id,user)

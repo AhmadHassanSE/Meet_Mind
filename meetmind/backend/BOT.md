@@ -157,11 +157,12 @@ separately; no diarization/ASR accuracy score is claimed.
 A reported 78-second failed run had four remote tracks but peak audio level zero.
 The failure was reproduced with real Chrome/WebRTC when the fixture did not
 provide its own audio playback element. Chromium exposed tracks but delivered
-silence to Web Audio. The recorder now owns a hidden, zero-volume playback sink
-for a clone of each incoming track, independently of the meeting page's player.
-Clones/sinks are removed on track replacement/end and recording stop; microphone
-capture remains disabled. The same fixture then recorded audible audio and
-completed local Whisper transcription (8 seconds; two transcript segments).
+silence to Web Audio. The recorder owns a playback sink for each incoming track
+and captures the decoded media-element output through Web Audio. The bot browser
+plays that incoming audio locally; its microphone remains denied. Clones/sinks
+are removed on track replacement/end and recording stop. The same fixture then
+recorded audible audio and completed local Whisper transcription (8 seconds; two
+transcript segments).
 
 During recording the UI shows the maximum observed incoming audio level and
 warns after ten seconds with no sound. This is signal detection, not speech

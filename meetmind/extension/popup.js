@@ -7,6 +7,7 @@ function setStatus(text, error = false) {
 }
 
 async function loadSettings() {
+  $('version').textContent = `v${chrome.runtime.getManifest().version}`;
   const saved = await chrome.storage.local.get(['backend', 'selfName', 'token']);
   if (saved.backend) $('backend').value = saved.backend;
   if (saved.selfName) $('self').value = saved.selfName;
@@ -94,11 +95,12 @@ async function start() {
   } catch (error) {
     return setStatus(error.message, true);
   }
+  // Persist these before a first-run permission prompt closes the popup.
+  await chrome.storage.local.set({ backend, selfName: $('self').value.trim(), token });
   if (!(await micGranted())) {
     setStatus('Microphone access is needed once. A permission tab was opened; grant it and press Start again.', true);
     return chrome.tabs.create({ url: chrome.runtime.getURL('permissions.html') });
   }
-  await chrome.storage.local.set({ backend, selfName: $('self').value.trim(), token });
   try {
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
     const result = await chrome.runtime.sendMessage({ type: 'start', tabId: tab.id, streamId, backend, token, title,

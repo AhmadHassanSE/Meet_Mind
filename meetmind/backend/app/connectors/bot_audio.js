@@ -21,17 +21,21 @@
   };
   const attach = track => {
     if (connections.has(track.id) || track.readyState === 'ended') return;
-    // Chromium needs a playing media element to pull received WebRTC audio.
-    // Own a zero-volume playback sink instead of depending on Meet's UI player.
+    // Chromium needs an audible media element to decode received WebRTC audio.
+    // Own a playback sink instead of depending on Meet's UI player state.
     // Clone the remote track so page muting cannot disable our recording copy.
     const clone = track.clone(); clone.enabled = true;
     const stream = new MediaStream([clone]);
     const player = document.createElement('audio');
-    player.autoplay = true; player.volume = 0; player.hidden = true;
+    player.autoplay = true; player.volume = 1; player.hidden = true;
     player.srcObject = stream; (document.body || document.documentElement).appendChild(player);
-    const source = context.createMediaStreamSource(stream);
+    // Capture the decoded player output. Some live Meet tracks remain silent
+    // when tapped directly with MediaStreamAudioSourceNode even though Chrome
+    // is receiving and playing the remote audio correctly.
+    const source = context.createMediaElementSource(player);
     source.connect(destination);
     source.connect(analyser);
+    source.connect(context.destination);
     const entry = { source, player, clone };
     connections.set(track.id, entry);
     player.play().catch(() => { if (connections.get(track.id) === entry) playbackErrors += 1; });

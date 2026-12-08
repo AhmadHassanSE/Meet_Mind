@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MeetMind Capture",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Records Google Meet tab audio and speaker hints for local transcription by MeetMind.",
   "minimum_chrome_version": "116",
   "permissions": ["tabCapture", "offscreen", "activeTab", "storage"],

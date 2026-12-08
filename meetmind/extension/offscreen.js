@@ -21,6 +21,9 @@ async function api(path, options = {}) {
   if (!response.ok) {
     let detail = '';
     try { detail = (await response.json()).detail || ''; } catch (ignored) { /* non-JSON body */ }
+    if (response.status === 401) {
+      throw new Error('The backend rejected the capture token. Reload MeetMind Capture and enter a current token from MeetMind → Account → Capture tokens.');
+    }
     const error = new Error(detail || `Backend returned ${response.status}`);
     error.status = response.status;
     throw error;

@@ -8,7 +8,7 @@ type BotSession = { id: string; title: string; meeting_url: string; state: strin
   meeting_id?: string; job?: { progress: number; message: string };
   capture_stats?: { peak?: number; audio_context_state?: string; playback_errors?: number };
   events: { at: string; state: string; message: string }[] };
-type Capabilities = { playwright_installed: boolean; ffmpeg_available: boolean };
+type Capabilities = { playwright_installed: boolean; ffmpeg_available: boolean; google_login_available: boolean };
 const terminal = new Set(['completed', 'failed', 'cancelled']);
 async function api<T>(path: string, body?: object): Promise<T> {
   const response = await apiFetch(`/api/meet/bots${path}`, body ? {
@@ -35,6 +35,7 @@ export function MeetingBot({ onReady, embedded = false }: { onReady: (id: string
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [googleLoginMessage, setGoogleLoginMessage] = useState('');
   const active = Boolean(id && (!session || !terminal.has(session.state)));
   useEffect(() => {
     Promise.all([api<Capabilities>('/capabilities').then(setCapabilities), api<BotSession[]>('').then(setSessions)])
@@ -77,12 +78,26 @@ export function MeetingBot({ onReady, embedded = false }: { onReady: (id: string
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  async function signInToGoogle() {
+    if (busy || active) return;
+    setBusy(true); setError(''); setGoogleLoginMessage('');
+    try {
+      const result = await api<{ message: string }>('/login', {});
+      setGoogleLoginMessage(result.message);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   return <>{!embedded && <div className="page-head"><div><h1>Live Google Meet</h1>
     <p className="muted">Send a note-taker into a meeting that is happening now. The host lets it in; when you stop it, MeetMind makes a transcript on this computer.</p></div>
     <span className={`bot-orb${active ? ' live' : ''}`} aria-hidden="true"><Video size={26}/></span></div>}
     {error && <p role="alert" className="error">{error}</p>}
     {capabilities && (!capabilities.playwright_installed || !capabilities.ffmpeg_available) && <p className="error">The note-taker isn't set up on this computer yet. Ask whoever installed MeetMind to add the bot extra, Google Chrome and FFmpeg.</p>}
     <form className="panel form" onSubmit={e => { e.preventDefault(); void start(); }}>
+      <div className="bot-google-login">
+        <button type="button" disabled={busy || active || !capabilities?.google_login_available} onClick={() => void signInToGoogle()}>Sign in to Google first</button>
+        <small>Opens regular Chrome with MeetMind’s dedicated bot profile. Sign in there, close that window, then send the bot.</small>
+        {googleLoginMessage && <p role="status" className="muted">{googleLoginMessage}</p>}
+      </div>
       <label>Google Meet link<input type="url" required disabled={active || busy} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://meet.google.com/abc-defg-hij"/></label>
       <label>Meeting title<input required maxLength={200} disabled={active || busy} value={title} onChange={e => setTitle(e.target.value)}/></label>
       <label>Guest bot name<input required maxLength={80} disabled={active || busy} value={name} onChange={e => setName(e.target.value)}/><small>If Google requires sign-in, use a dedicated bot account. Meet uses that account’s display name.</small></label>
@@ -96,9 +111,9 @@ export function MeetingBot({ onReady, embedded = false }: { onReady: (id: string
       {session.state==='recording' && session.capture_stats && <>
         <label>Incoming audio level<meter min={0} max={128} value={session.capture_stats.peak || 0} aria-label="Peak incoming audio level"/></label>
         <p className="muted">{(session.capture_stats.peak || 0)>0 ? 'Sound has been detected during this recording.' : 'Waiting for incoming sound. Track count alone does not mean speech is arriving.'}</p>
-        {(session.elapsed_seconds || 0)>=10 && session.capture_stats.peak===0 && <p role="status" className="error">No incoming sound detected yet. Check that another participant is unmuted and audible in the bot browser. The bot does not record your local microphone.</p>}
+        {(session.elapsed_seconds || 0)>=10 && session.capture_stats.peak===0 && <p role="status" className="error">No audio signal has reached the recorder. The bot is listening to incoming Meet audio, not your local microphone. If participants are speaking, try MeetMind Capture from the active meeting tab.</p>}
       </>}
-      {session.state==='needs_login' && <p className="muted">Finish sign-in or the Google prompt in the dedicated bot browser, then continue here. Passwords and verification codes never go into MeetMind.</p>}
+      {session.state==='needs_login' && <p className="muted">Google blocked sign-in inside the automated bot window. Cancel this attempt, use “Sign in to Google first” above, then close the Chrome window and launch the bot again. Passwords and verification codes stay in Chrome.</p>}
       {session.job && <><p className="muted">{session.job.message}</p><progress max={100} value={session.job.progress} aria-label="Bot transcription progress"/></>}
       <div className="bot-controls">
         {session.state==='needs_login' && <button disabled={busy} onClick={() => void command('resume')}>Continue after sign-in</button>}

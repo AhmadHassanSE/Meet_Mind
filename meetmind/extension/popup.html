@@ -4,6 +4,7 @@
 <style>
   body { width: 320px; margin: 0; padding: 12px; font: 13px/1.4 system-ui, sans-serif; color: #1b1b1f; }
   h1 { font-size: 15px; margin: 0 0 8px; }
+  #version { color: #666; font-size: 11px; font-weight: 400; }
   label { display: block; margin: 8px 0 2px; font-weight: 600; }
   input { width: 100%; box-sizing: border-box; padding: 5px 6px; }
   button { margin-top: 10px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
@@ -14,7 +15,7 @@
   .row { display: flex; gap: 8px; }
   a { color: #1a56c4; }
 </style>
-<h1>MeetMind Capture</h1>
+<h1>MeetMind Capture <small id="version"></small></h1>
 <p>Records this tab's audio (and your microphone) for local transcription. Tell participants you are recording.</p>
 <label for="title">Meeting title</label>
 <input id="title" maxlength="200">

@@ -24,7 +24,7 @@ class BrowserBot:
         self.context = self.page = self.playwright = None
 
     async def open(self, meeting_url, on_chunk):
-        from playwright.async_api import async_playwright
+        from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
         self.profile.mkdir(parents=True, exist_ok=True)
         if os.name != 'nt': self.profile.chmod(0o700)
         self.playwright = await async_playwright().start()
@@ -32,7 +32,8 @@ class BrowserBot:
             str(self.profile), channel=self.channel, headless=self.headless,
             locale='en-US', viewport={'width': 1280, 'height': 800},
             args=['--autoplay-policy=no-user-gesture-required'])
-        self.context.set_default_timeout(4000)
+        # Google sign-in and Meet can briefly replace the page while auth completes.
+        self.context.set_default_timeout(10000)
         async def binding(source,data):
             if source['page'] is not self.page or source['frame'] is not self.page.main_frame:
                 raise RuntimeError('Audio uploads must come from the bot meeting page')
@@ -44,6 +45,10 @@ class BrowserBot:
             await self.context.add_init_script(path=str(EXTENSION/script))
         self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
         cdp = await self.context.new_cdp_session(self.page)
+        # Avoid a stale Meet PWA service worker turning a live navigation into
+        # a rejected FetchEvent; normal network requests still use the signed-in profile.
+        await cdp.send('Network.enable')
+        await cdp.send('Network.setBypassServiceWorker', {'bypass': True})
         # Deny only capture devices; leave unrelated browser permissions unchanged.
         for device in ('microphone', 'camera'):
             await cdp.send('Browser.setPermission', {
@@ -77,13 +82,22 @@ class BrowserBot:
                 await without_devices.first.click()
                 await asyncio.sleep(1)
                 continue
-            body = await self.page.locator('body').inner_text(timeout=4000)
+            try:
+                body = await self.page.locator('body').inner_text(timeout=10000)
+            except PlaywrightTimeoutError:
+                # Treat a navigation/auth transition as transient; the outer
+                # admission deadline still bounds how long we wait.
+                await asyncio.sleep(1)
+                continue
             denied = DENIED.search(body)
             signin = self.page.get_by_role('button',name=re.compile(r'^sign in$',re.I)).or_(
                 self.page.get_by_role('link',name=re.compile(r'^sign in$',re.I)))
             manual_login = not requested and (('accounts.google.com' in self.page.url) or
                            bool(denied and await self.visible(signin)))
-            if denied and not manual_login: raise RuntimeError('Google Meet did not admit the bot: '+denied[0])
+            if denied and not manual_login:
+                if denied[0].lower().startswith("you can't join"):
+                    raise RuntimeError('Google Meet says this account cannot join. Use an account invited or allowed by the host, verify the meeting link, and ask the host to admit the bot.')
+                raise RuntimeError('Google Meet did not admit the bot: '+denied[0])
             if await self.visible(self.page.get_by_role('button', name=LEAVE)): return
             join = self.page.get_by_role('button', name=JOIN)
             if await self.visible(join) and not requested:

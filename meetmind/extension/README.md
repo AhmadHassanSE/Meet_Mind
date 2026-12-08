@@ -12,6 +12,8 @@ Records the audio of a Google Meet tab plus your microphone and sends it to your
 6. Check the title and your name (Meet shows your own speech as "You"; your name replaces it), then **Start recording**. A red banner appears on the Meet page and the badge shows REC. Captions are switched on automatically; leave them on.
 7. When the meeting ends, press **Stop and transcribe**. Progress is shown in the popup; the meeting then appears in the token owner's MeetMind workspace, with them as its organizer.
 
+After updating MeetMind, open `chrome://extensions` and click **Reload** for MeetMind Capture. The popup shows its version beside the title; version 0.1.1 includes the capture-token field and authenticated uploads.
+
 The token can only upload Meet captures and poll their transcription; it cannot read meetings or approve anything. Revoke it from **Account** if the browser profile is lost.
 
 ## How it works
