@@ -32,8 +32,19 @@ DB_PATH = Path(os.getenv("MEETMIND_DB", str(Path(__file__).parents[1] / "meetmin
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:latest")
 MULTILINGUAL_MODEL = os.getenv('OLLAMA_MULTILINGUAL_MODEL', 'qwen3:4b')
+logger = logging.getLogger(__name__)
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="meetmind-transcription")
 slots = threading.BoundedSemaphore(3)
+
+
+def ollama_failure(error):
+    """Log the private exception details and return a safe diagnostic for the UI."""
+    logger.exception("Ollama request failed")
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"Ollama returned HTTP {error.response.status_code}"
+    if isinstance(error, httpx.TimeoutException):
+        return "Ollama request timed out"
+    return f"Ollama connection failed ({type(error).__name__})"
 
 
 @asynccontextmanager
@@ -630,7 +641,7 @@ async def classify_dialogue(meeting_id: str, user: User = Depends(auth.current_u
     except bert.BertUnavailable as error:
         raise HTTPException(503, str(error)) from error
     except httpx.HTTPError as error:
-        raise HTTPException(503, 'Local translation failed. Check Ollama and OLLAMA_MULTILINGUAL_MODEL.') from error
+        raise HTTPException(503, ollama_failure(error)) from error
     except (ValueError, KeyError, TypeError) as error:
         raise HTTPException(502, 'Invalid local translation; stored analysis was preserved. Retry or select the correct input language.') from error
     # Separate from commitments: suggest/offer labels are not approved tasks.
@@ -675,9 +686,15 @@ async def extract_meeting(meeting_id):
     except (bert.BertUnavailable, commitments.NLPUnavailable) as error:
         raise HTTPException(503, str(error)) from error
     except httpx.HTTPError as error:
-        raise HTTPException(503, "Ollama request failed. Check the local service and installed model.") from error
+        raise HTTPException(503, ollama_failure(error)) from error
+    except commitments.InvalidExtraction as error:
+        # Keep the failure reason actionable (for example, an output-limit hit) without
+        # echoing model output or transcript text into the UI.
+        raise HTTPException(502, str(error)) from error
     except (ValueError, KeyError, TypeError) as error:
-        raise HTTPException(502, "Model output was invalid; stored meeting was preserved. Retry extraction.") from error
+        # Validation exception details can contain source text, so expose only its type.
+        reason = type(error).__name__
+        raise HTTPException(502, f"Model output could not be validated ({reason}); stored meeting was preserved. Retry extraction.") from error
     meeting.update(result, dialogue_analysis=analysis)
     deadlines.annotate(meeting, meeting['actions'] + meeting.get('action_candidates', []))
     meeting.update(status="extracted", model=extraction_model)

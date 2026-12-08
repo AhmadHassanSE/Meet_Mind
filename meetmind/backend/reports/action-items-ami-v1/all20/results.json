@@ -1,0 +1,365 @@
+{
+  "task": "AMI action-item utterance detection (gold = DAs linked to <actions> summary sentences)",
+  "ami_archive": "ami_public_manual_1.6.2.zip",
+  "dataset_manifest_sha256": "f6cf4e2856ec3fd3fd29cd86b6678f60ce727cde9b4d067caa52f22e8844e9d1",
+  "bert_weights_sha256": "5a70014dec35d58aa1c4661fc2d93cda5986d20e49b0eb317968f8bf78f472eb",
+  "test_meetings": [
+    "ES2003a",
+    "ES2003b",
+    "ES2003c",
+    "ES2003d",
+    "ES2006a",
+    "ES2006b",
+    "ES2006c",
+    "ES2006d",
+    "ES2009a",
+    "ES2009b",
+    "ES2009c",
+    "ES2009d",
+    "ES2016a",
+    "ES2016b",
+    "ES2016c",
+    "ES2016d",
+    "IS1001a",
+    "IS1001b",
+    "IS1001c",
+    "IS1001d"
+  ],
+  "subset": "all",
+  "validation_meetings": [
+    "ES2005a",
+    "ES2005b",
+    "ES2005c",
+    "ES2005d",
+    "IS1005a",
+    "IS1005b",
+    "IS1005c",
+    "IS1007a",
+    "IS1007b",
+    "IS1007c",
+    "IS1007d",
+    "TS3006a",
+    "TS3006b",
+    "TS3006c",
+    "TS3006d",
+    "TS3010a",
+    "TS3010b",
+    "TS3010c",
+    "TS3010d"
+  ],
+  "gold_stats": {
+    "train": {
+      "meetings": 98,
+      "utterances": 80681,
+      "positive_utterances": 275,
+      "action_items": 211
+    },
+    "validation": {
+      "meetings": 19,
+      "utterances": 13593,
+      "positive_utterances": 47,
+      "action_items": 33
+    },
+    "test": {
+      "meetings": 20,
+      "utterances": 14049,
+      "positive_utterances": 59,
+      "action_items": 45
+    }
+  },
+  "systems": {
+    "keyword-rules": {
+      "exact": {
+        "precision": 0.01615798922800718,
+        "recall": 0.15254237288135594,
+        "f1": 0.029220779220779217,
+        "f1_ci95": [
+          0.008784131835718332,
+          0.055469225826946154
+        ],
+        "action_item_recall": 0.2,
+        "action_item_recall_ci95": [
+          0.05879524886877828,
+          0.43243243243243246
+        ],
+        "flags_per_meeting": 27.85,
+        "flag_rate": 0.03964694996085131,
+        "counts": {
+          "tp": 9,
+          "fp": 548,
+          "fn": 50,
+          "found": 9,
+          "gold": 59,
+          "pred": 557,
+          "items": 40,
+          "item_hits": 8,
+          "utterances": 14049
+        }
+      },
+      "window2": {
+        "precision": 0.03231597845601436,
+        "recall": 0.4406779661016949,
+        "f1": 0.0602161605764282,
+        "f1_ci95": [
+          0.02875734360630329,
+          0.09634843038294924
+        ],
+        "action_item_recall": 0.425,
+        "action_item_recall_ci95": [
+          0.24132308845577213,
+          0.6428571428571429
+        ],
+        "flags_per_meeting": 27.85,
+        "flag_rate": 0.03964694996085131,
+        "counts": {
+          "tp": 18,
+          "fp": 539,
+          "fn": 33,
+          "found": 26,
+          "gold": 59,
+          "pred": 557,
+          "items": 40,
+          "item_hits": 17,
+          "utterances": 14049
+        }
+      }
+    },
+    "gold-DA oracle": {
+      "exact": {
+        "precision": 0.009950248756218905,
+        "recall": 0.2711864406779661,
+        "f1": 0.01919616076784643,
+        "f1_ci95": [
+          0.007112291263575873,
+          0.032794320905575824
+        ],
+        "action_item_recall": 0.3,
+        "action_item_recall_ci95": [
+          0.12959401709401708,
+          0.5142857142857142
+        ],
+        "flags_per_meeting": 80.4,
+        "flag_rate": 0.1144565449498185,
+        "counts": {
+          "tp": 16,
+          "fp": 1592,
+          "fn": 43,
+          "found": 16,
+          "gold": 59,
+          "pred": 1608,
+          "items": 40,
+          "item_hits": 12,
+          "utterances": 14049
+        }
+      },
+      "window2": {
+        "precision": 0.021144278606965175,
+        "recall": 0.5254237288135594,
+        "f1": 0.04065260153507926,
+        "f1_ci95": [
+          0.02240090246858761,
+          0.05727443355429428
+        ],
+        "action_item_recall": 0.55,
+        "action_item_recall_ci95": [
+          0.32350569259962053,
+          0.7879186602870811
+        ],
+        "flags_per_meeting": 80.4,
+        "flag_rate": 0.1144565449498185,
+        "counts": {
+          "tp": 34,
+          "fp": 1574,
+          "fn": 28,
+          "found": 31,
+          "gold": 59,
+          "pred": 1608,
+          "items": 40,
+          "item_hits": 22,
+          "utterances": 14049
+        }
+      }
+    },
+    "tfidf-lr": {
+      "exact": {
+        "precision": 0.30158730158730157,
+        "recall": 0.3220338983050847,
+        "f1": 0.31147540983606553,
+        "f1_ci95": [
+          0.15840281396560707,
+          0.46281374349556165
+        ],
+        "action_item_recall": 0.425,
+        "action_item_recall_ci95": [
+          0.2222222222222222,
+          0.6388888888888888
+        ],
+        "flags_per_meeting": 3.15,
+        "flag_rate": 0.004484304932735426,
+        "counts": {
+          "tp": 19,
+          "fp": 44,
+          "fn": 40,
+          "found": 19,
+          "gold": 59,
+          "pred": 63,
+          "items": 40,
+          "item_hits": 17,
+          "utterances": 14049
+        }
+      },
+      "window2": {
+        "precision": 0.30158730158730157,
+        "recall": 0.4915254237288136,
+        "f1": 0.3738127544097693,
+        "f1_ci95": [
+          0.19230690221857027,
+          0.5507779131422748
+        ],
+        "action_item_recall": 0.525,
+        "action_item_recall_ci95": [
+          0.2856366459627329,
+          0.7576363636363633
+        ],
+        "flags_per_meeting": 3.15,
+        "flag_rate": 0.004484304932735426,
+        "counts": {
+          "tp": 19,
+          "fp": 44,
+          "fn": 30,
+          "found": 29,
+          "gold": 59,
+          "pred": 63,
+          "items": 40,
+          "item_hits": 21,
+          "utterances": 14049
+        }
+      }
+    },
+    "bert-da": {
+      "exact": {
+        "precision": 0.01262493424513414,
+        "recall": 0.4067796610169492,
+        "f1": 0.02448979591836735,
+        "f1_ci95": [
+          0.011930424022244562,
+          0.03765704493907543
+        ],
+        "action_item_recall": 0.425,
+        "action_item_recall_ci95": [
+          0.2156512605042017,
+          0.6500765306122445
+        ],
+        "flags_per_meeting": 95.05,
+        "flag_rate": 0.13531212185920707,
+        "counts": {
+          "tp": 24,
+          "fp": 1877,
+          "fn": 35,
+          "found": 24,
+          "gold": 59,
+          "pred": 1901,
+          "items": 40,
+          "item_hits": 17,
+          "utterances": 14049
+        }
+      },
+      "window2": {
+        "precision": 0.02472382956338769,
+        "recall": 0.6779661016949152,
+        "f1": 0.047707865453668806,
+        "f1_ci95": [
+          0.02735466993636729,
+          0.0678310461564194
+        ],
+        "action_item_recall": 0.65,
+        "action_item_recall_ci95": [
+          0.3888888888888889,
+          0.9000609756097558
+        ],
+        "flags_per_meeting": 95.05,
+        "flag_rate": 0.13531212185920707,
+        "counts": {
+          "tp": 47,
+          "fp": 1854,
+          "fn": 19,
+          "found": 40,
+          "gold": 59,
+          "pred": 1901,
+          "items": 40,
+          "item_hits": 26,
+          "utterances": 14049
+        }
+      }
+    },
+    "bert-prob": {
+      "exact": {
+        "precision": 0.023121387283236993,
+        "recall": 0.06779661016949153,
+        "f1": 0.03448275862068965,
+        "f1_ci95": [
+          0.0,
+          0.07758829929695346
+        ],
+        "action_item_recall": 0.075,
+        "action_item_recall_ci95": [
+          0.0,
+          0.1794871794871795
+        ],
+        "flags_per_meeting": 8.65,
+        "flag_rate": 0.012314043704178233,
+        "counts": {
+          "tp": 4,
+          "fp": 169,
+          "fn": 55,
+          "found": 4,
+          "gold": 59,
+          "pred": 173,
+          "items": 40,
+          "item_hits": 3,
+          "utterances": 14049
+        }
+      },
+      "window2": {
+        "precision": 0.04046242774566474,
+        "recall": 0.1864406779661017,
+        "f1": 0.06649395509499136,
+        "f1_ci95": [
+          0.02061855670103093,
+          0.11853916352943658
+        ],
+        "action_item_recall": 0.15,
+        "action_item_recall_ci95": [
+          0.05405405405405406,
+          0.2894736842105263
+        ],
+        "flags_per_meeting": 8.65,
+        "flag_rate": 0.012314043704178233,
+        "counts": {
+          "tp": 7,
+          "fp": 166,
+          "fn": 48,
+          "found": 11,
+          "gold": 59,
+          "pred": 173,
+          "items": 40,
+          "item_hits": 6,
+          "utterances": 14049
+        }
+      }
+    }
+  },
+  "notes": {
+    "tfidf-lr": {
+      "threshold": 0.89,
+      "validation_f1": 0.25,
+      "train_positive": 275,
+      "train_rows": 80681
+    },
+    "bert-prob": {
+      "threshold": 0.94,
+      "validation_f1": 0.033707865168539325
+    }
+  },
+  "test_use": "Test meetings were used for DA evaluation before; this is a different task (action-item links). No threshold or prompt was tuned on test."
+}

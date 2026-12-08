@@ -133,14 +133,16 @@ def annotate(units):
     return nlp
 
 
-def batches(units, limit=9000):
-    """Bound prompt data and overlap one turn for adjacent context."""
+def batches(units, limit=4500):
+    """Keep model responses bounded and overlap one turn for adjacent context."""
     current, size = [], 0
     for unit in units:
         public = {k: unit[k] for k in ('source_id', 'text', 'speaker', 'bert_signals', 'people', 'dates')}
         public['language'] = unit.get('language','en')
         length = len(json.dumps(public, ensure_ascii=False))
-        if length > limit:
+        # A long but otherwise valid source turn may exceed the target batch size;
+        # send it alone. The source-turn limit is enforced earlier at 6,000 chars.
+        if length > 9000:
             raise InvalidExtraction('A source turn is too large for extraction. Re-upload with shorter speaker turns.')
         if current and size + length > limit:
             yield current
@@ -148,6 +150,12 @@ def batches(units, limit=9000):
             previous_size = len(json.dumps(previous, ensure_ascii=False))
             current = [previous] if previous_size + length <= limit else []
             size = previous_size if current else 0
+        if length > limit:
+            if current:
+                yield current
+            yield [public]
+            current, size = [], 0
+            continue
         current.append(public)
         size += length
     if current:
