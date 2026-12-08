@@ -1,0 +1,671 @@
+{
+  "task": "AMI action-item utterance detection (gold = DAs linked to <actions> summary sentences)",
+  "ami_archive": "ami_public_manual_1.6.2.zip",
+  "dataset_manifest_sha256": "f6cf4e2856ec3fd3fd29cd86b6678f60ce727cde9b4d067caa52f22e8844e9d1",
+  "bert_weights_sha256": "5a70014dec35d58aa1c4661fc2d93cda5986d20e49b0eb317968f8bf78f472eb",
+  "test_meetings": [
+    "ES2003a",
+    "ES2003b",
+    "ES2006a",
+    "ES2006b",
+    "ES2009a",
+    "ES2009b",
+    "ES2016a",
+    "ES2016b",
+    "IS1001a",
+    "IS1001b"
+  ],
+  "subset": "first-two-per-session",
+  "validation_meetings": [
+    "ES2005a",
+    "ES2005b",
+    "ES2005c",
+    "ES2005d",
+    "IS1005a",
+    "IS1005b",
+    "IS1005c",
+    "IS1007a",
+    "IS1007b",
+    "IS1007c",
+    "IS1007d",
+    "TS3006a",
+    "TS3006b",
+    "TS3006c",
+    "TS3006d",
+    "TS3010a",
+    "TS3010b",
+    "TS3010c",
+    "TS3010d"
+  ],
+  "gold_stats": {
+    "train": {
+      "meetings": 98,
+      "utterances": 80681,
+      "positive_utterances": 275,
+      "action_items": 211
+    },
+    "validation": {
+      "meetings": 19,
+      "utterances": 13593,
+      "positive_utterances": 47,
+      "action_items": 33
+    },
+    "test": {
+      "meetings": 10,
+      "utterances": 6161,
+      "positive_utterances": 33,
+      "action_items": 24
+    }
+  },
+  "systems": {
+    "keyword-rules": {
+      "exact": {
+        "precision": 0.02491103202846975,
+        "recall": 0.21212121212121213,
+        "f1": 0.044585987261146494,
+        "f1_ci95": [
+          0.007841611352712292,
+          0.09090909090909091
+        ],
+        "action_item_recall": 0.2608695652173913,
+        "action_item_recall_ci95": [
+          0.05,
+          0.5625679347826084
+        ],
+        "flags_per_meeting": 28.1,
+        "flag_rate": 0.04560947898068495,
+        "counts": {
+          "tp": 7,
+          "fp": 274,
+          "fn": 26,
+          "found": 7,
+          "gold": 33,
+          "pred": 281,
+          "items": 23,
+          "item_hits": 6,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.046263345195729534,
+        "recall": 0.5454545454545454,
+        "f1": 0.08529250956806998,
+        "f1_ci95": [
+          0.032952322834029636,
+          0.14441524270657188
+        ],
+        "action_item_recall": 0.4782608695652174,
+        "action_item_recall_ci95": [
+          0.2306818181818182,
+          0.75
+        ],
+        "flags_per_meeting": 28.1,
+        "flag_rate": 0.04560947898068495,
+        "counts": {
+          "tp": 13,
+          "fp": 268,
+          "fn": 15,
+          "found": 18,
+          "gold": 33,
+          "pred": 281,
+          "items": 23,
+          "item_hits": 11,
+          "utterances": 6161
+        }
+      }
+    },
+    "gold-DA oracle": {
+      "exact": {
+        "precision": 0.010727056019070322,
+        "recall": 0.2727272727272727,
+        "f1": 0.020642201834862386,
+        "f1_ci95": [
+          0.009731475337314754,
+          0.032354052852242396
+        ],
+        "action_item_recall": 0.30434782608695654,
+        "action_item_recall_ci95": [
+          0.16666666666666666,
+          0.47058823529411764
+        ],
+        "flags_per_meeting": 83.9,
+        "flag_rate": 0.13617919168966078,
+        "counts": {
+          "tp": 9,
+          "fp": 830,
+          "fn": 24,
+          "found": 9,
+          "gold": 33,
+          "pred": 839,
+          "items": 23,
+          "item_hits": 7,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.023837902264600714,
+        "recall": 0.5151515151515151,
+        "f1": 0.045567245191985524,
+        "f1_ci95": [
+          0.024820939540762584,
+          0.0636042402826855
+        ],
+        "action_item_recall": 0.5217391304347826,
+        "action_item_recall_ci95": [
+          0.25,
+          0.8333333333333334
+        ],
+        "flags_per_meeting": 83.9,
+        "flag_rate": 0.13617919168966078,
+        "counts": {
+          "tp": 20,
+          "fp": 819,
+          "fn": 16,
+          "found": 17,
+          "gold": 33,
+          "pred": 839,
+          "items": 23,
+          "item_hits": 12,
+          "utterances": 6161
+        }
+      }
+    },
+    "tfidf-lr": {
+      "exact": {
+        "precision": 0.15151515151515152,
+        "recall": 0.15151515151515152,
+        "f1": 0.15151515151515152,
+        "f1_ci95": [
+          0.0,
+          0.29335294117647054
+        ],
+        "action_item_recall": 0.17391304347826086,
+        "action_item_recall_ci95": [
+          0.0,
+          0.3333333333333333
+        ],
+        "flags_per_meeting": 3.3,
+        "flag_rate": 0.005356273332251258,
+        "counts": {
+          "tp": 5,
+          "fp": 28,
+          "fn": 28,
+          "found": 5,
+          "gold": 33,
+          "pred": 33,
+          "items": 23,
+          "item_hits": 4,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.15151515151515152,
+        "recall": 0.24242424242424243,
+        "f1": 0.1864801864801865,
+        "f1_ci95": [
+          0.0,
+          0.3805650887854453
+        ],
+        "action_item_recall": 0.21739130434782608,
+        "action_item_recall_ci95": [
+          0.0,
+          0.4230769230769231
+        ],
+        "flags_per_meeting": 3.3,
+        "flag_rate": 0.005356273332251258,
+        "counts": {
+          "tp": 5,
+          "fp": 28,
+          "fn": 25,
+          "found": 8,
+          "gold": 33,
+          "pred": 33,
+          "items": 23,
+          "item_hits": 5,
+          "utterances": 6161
+        }
+      }
+    },
+    "bert-da": {
+      "exact": {
+        "precision": 0.01664932362122789,
+        "recall": 0.48484848484848486,
+        "f1": 0.03219315895372234,
+        "f1_ci95": [
+          0.014643539481477239,
+          0.052633154743145276
+        ],
+        "action_item_recall": 0.4782608695652174,
+        "action_item_recall_ci95": [
+          0.22723607038123167,
+          0.7334210526315784
+        ],
+        "flags_per_meeting": 96.1,
+        "flag_rate": 0.15598117188768057,
+        "counts": {
+          "tp": 16,
+          "fp": 945,
+          "fn": 17,
+          "found": 16,
+          "gold": 33,
+          "pred": 961,
+          "items": 23,
+          "item_hits": 11,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.030176899063475548,
+        "recall": 0.7575757575757576,
+        "f1": 0.05804179008886399,
+        "f1_ci95": [
+          0.027664429721045294,
+          0.08850657599394367
+        ],
+        "action_item_recall": 0.7391304347826086,
+        "action_item_recall_ci95": [
+          0.4,
+          1.0
+        ],
+        "flags_per_meeting": 96.1,
+        "flag_rate": 0.15598117188768057,
+        "counts": {
+          "tp": 29,
+          "fp": 932,
+          "fn": 8,
+          "found": 25,
+          "gold": 33,
+          "pred": 961,
+          "items": 23,
+          "item_hits": 17,
+          "utterances": 6161
+        }
+      }
+    },
+    "bert-prob": {
+      "exact": {
+        "precision": 0.03,
+        "recall": 0.09090909090909091,
+        "f1": 0.045112781954887216,
+        "f1_ci95": [
+          0.0,
+          0.1044776119402985
+        ],
+        "action_item_recall": 0.08695652173913043,
+        "action_item_recall_ci95": [
+          0.0,
+          0.23076923076923078
+        ],
+        "flags_per_meeting": 10.0,
+        "flag_rate": 0.016231131309852296,
+        "counts": {
+          "tp": 3,
+          "fp": 97,
+          "fn": 30,
+          "found": 3,
+          "gold": 33,
+          "pred": 100,
+          "items": 23,
+          "item_hits": 2,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.05,
+        "recall": 0.24242424242424243,
+        "f1": 0.0829015544041451,
+        "f1_ci95": [
+          0.017314151365875503,
+          0.15660665694242845
+        ],
+        "action_item_recall": 0.17391304347826086,
+        "action_item_recall_ci95": [
+          0.047619047619047616,
+          0.3333333333333333
+        ],
+        "flags_per_meeting": 10.0,
+        "flag_rate": 0.016231131309852296,
+        "counts": {
+          "tp": 5,
+          "fp": 95,
+          "fn": 25,
+          "found": 8,
+          "gold": 33,
+          "pred": 100,
+          "items": 23,
+          "item_hits": 4,
+          "utterances": 6161
+        }
+      }
+    },
+    "llm-only (any kind)": {
+      "exact": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "f1_ci95": [
+          0.0,
+          0.0
+        ],
+        "action_item_recall": 0.0,
+        "action_item_recall_ci95": [
+          0.0,
+          0.0
+        ],
+        "flags_per_meeting": 0.0,
+        "flag_rate": 0.0,
+        "counts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 33,
+          "found": 0,
+          "gold": 33,
+          "pred": 0,
+          "items": 23,
+          "item_hits": 0,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "f1_ci95": [
+          0.0,
+          0.0
+        ],
+        "action_item_recall": 0.0,
+        "action_item_recall_ci95": [
+          0.0,
+          0.0
+        ],
+        "flags_per_meeting": 0.0,
+        "flag_rate": 0.0,
+        "counts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 33,
+          "found": 0,
+          "gold": 33,
+          "pred": 0,
+          "items": 23,
+          "item_hits": 0,
+          "utterances": 6161
+        }
+      }
+    },
+    "llm-only (commitments)": {
+      "exact": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "f1_ci95": [
+          0.0,
+          0.0
+        ],
+        "action_item_recall": 0.0,
+        "action_item_recall_ci95": [
+          0.0,
+          0.0
+        ],
+        "flags_per_meeting": 0.0,
+        "flag_rate": 0.0,
+        "counts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 33,
+          "found": 0,
+          "gold": 33,
+          "pred": 0,
+          "items": 23,
+          "item_hits": 0,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "f1_ci95": [
+          0.0,
+          0.0
+        ],
+        "action_item_recall": 0.0,
+        "action_item_recall_ci95": [
+          0.0,
+          0.0
+        ],
+        "flags_per_meeting": 0.0,
+        "flag_rate": 0.0,
+        "counts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 33,
+          "found": 0,
+          "gold": 33,
+          "pred": 0,
+          "items": 23,
+          "item_hits": 0,
+          "utterances": 6161
+        }
+      }
+    },
+    "llm+hints (any kind)": {
+      "exact": {
+        "precision": 0.020202020202020204,
+        "recall": 0.06060606060606061,
+        "f1": 0.030303030303030304,
+        "f1_ci95": [
+          0.0,
+          0.07644536991670743
+        ],
+        "action_item_recall": 0.08695652173913043,
+        "action_item_recall_ci95": [
+          0.0,
+          0.2608695652173913
+        ],
+        "flags_per_meeting": 9.9,
+        "flag_rate": 0.016068819996753775,
+        "counts": {
+          "tp": 2,
+          "fp": 97,
+          "fn": 31,
+          "found": 2,
+          "gold": 33,
+          "pred": 99,
+          "items": 23,
+          "item_hits": 2,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.04040404040404041,
+        "recall": 0.15151515151515152,
+        "f1": 0.06379585326953748,
+        "f1_ci95": [
+          0.0,
+          0.16195565054768893
+        ],
+        "action_item_recall": 0.17391304347826086,
+        "action_item_recall_ci95": [
+          0.0,
+          0.5217391304347826
+        ],
+        "flags_per_meeting": 9.9,
+        "flag_rate": 0.016068819996753775,
+        "counts": {
+          "tp": 4,
+          "fp": 95,
+          "fn": 28,
+          "found": 5,
+          "gold": 33,
+          "pred": 99,
+          "items": 23,
+          "item_hits": 4,
+          "utterances": 6161
+        }
+      }
+    },
+    "meetmind (commitments)": {
+      "exact": {
+        "precision": 0.10526315789473684,
+        "recall": 0.06060606060606061,
+        "f1": 0.07692307692307693,
+        "f1_ci95": [
+          0.0,
+          0.19617647058823479
+        ],
+        "action_item_recall": 0.08695652173913043,
+        "action_item_recall_ci95": [
+          0.0,
+          0.25
+        ],
+        "flags_per_meeting": 1.9,
+        "flag_rate": 0.0030839149488719364,
+        "counts": {
+          "tp": 2,
+          "fp": 17,
+          "fn": 31,
+          "found": 2,
+          "gold": 33,
+          "pred": 19,
+          "items": 23,
+          "item_hits": 2,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.10526315789473684,
+        "recall": 0.18181818181818182,
+        "f1": 0.13333333333333333,
+        "f1_ci95": [
+          0.0,
+          0.36363636363636365
+        ],
+        "action_item_recall": 0.13043478260869565,
+        "action_item_recall_ci95": [
+          0.0,
+          0.375
+        ],
+        "flags_per_meeting": 1.9,
+        "flag_rate": 0.0030839149488719364,
+        "counts": {
+          "tp": 2,
+          "fp": 17,
+          "fn": 27,
+          "found": 6,
+          "gold": 33,
+          "pred": 19,
+          "items": 23,
+          "item_hits": 3,
+          "utterances": 6161
+        }
+      }
+    },
+    "meetmind (all proposals)": {
+      "exact": {
+        "precision": 0.04395604395604396,
+        "recall": 0.12121212121212122,
+        "f1": 0.06451612903225806,
+        "f1_ci95": [
+          0.0,
+          0.11365259740259732
+        ],
+        "action_item_recall": 0.17391304347826086,
+        "action_item_recall_ci95": [
+          0.0,
+          0.38461538461538464
+        ],
+        "flags_per_meeting": 9.1,
+        "flag_rate": 0.01477032949196559,
+        "counts": {
+          "tp": 4,
+          "fp": 87,
+          "fn": 29,
+          "found": 4,
+          "gold": 33,
+          "pred": 91,
+          "items": 23,
+          "item_hits": 4,
+          "utterances": 6161
+        }
+      },
+      "window2": {
+        "precision": 0.054945054945054944,
+        "recall": 0.30303030303030304,
+        "f1": 0.0930232558139535,
+        "f1_ci95": [
+          0.0,
+          0.16289699591081222
+        ],
+        "action_item_recall": 0.2608695652173913,
+        "action_item_recall_ci95": [
+          0.0,
+          0.5625
+        ],
+        "flags_per_meeting": 9.1,
+        "flag_rate": 0.01477032949196559,
+        "counts": {
+          "tp": 5,
+          "fp": 86,
+          "fn": 23,
+          "found": 10,
+          "gold": 33,
+          "pred": 91,
+          "items": 23,
+          "item_hits": 6,
+          "utterances": 6161
+        }
+      }
+    }
+  },
+  "notes": {
+    "tfidf-lr": {
+      "threshold": 0.89,
+      "validation_f1": 0.25,
+      "train_positive": 275,
+      "train_rows": 80681
+    },
+    "bert-prob": {
+      "threshold": 0.94,
+      "validation_f1": 0.033707865168539325
+    },
+    "grounding_errors": {},
+    "extraction_failures": {
+      "hints": {
+        "ES2003b": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2006a": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2006b": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2009a": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2016a": "Ollama output exceeded its limit; no partial results were saved."
+      },
+      "plain": {
+        "ES2003a": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2003b": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2006a": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2006b": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2009a": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2009b": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2016a": "Ollama output exceeded its limit; no partial results were saved.",
+        "ES2016b": "Ollama output exceeded its limit; no partial results were saved.",
+        "IS1001a": "Ollama output exceeded its limit; no partial results were saved.",
+        "IS1001b": "Ollama output exceeded its limit; no partial results were saved."
+      }
+    },
+    "meetings_without_failure": [],
+    "llm": {
+      "model": "llama3.2:latest",
+      "temperature": 0,
+      "seconds_plain": 9446.620923500013,
+      "seconds_hints": 18498.5639721,
+      "rejected_quotes_plain": 33,
+      "rejected_quotes_hints": 48,
+      "discarded_in_grounding": 39,
+      "bert_offer_additions": 18,
+      "downgraded_commitments": 74,
+      "grounded_owner_rate": 0.7894736842105263,
+      "grounded_deadline_rate": 0.0
+    }
+  },
+  "test_use": "Test meetings were used for DA evaluation before; this is a different task (action-item links). No threshold or prompt was tuned on test."
+}

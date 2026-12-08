@@ -11,7 +11,9 @@ env/
 node_modules/
 dist/
 build/
+release/
 *.log
+meetmind/frontend/runs/
 
 # Local data and datasets
 amicorpus/
@@ -20,7 +22,11 @@ recordings/
 *.mp3
 *.m4a
 *.flac
+runsScreenshots/
 
 # OS/editor
 .DS_Store
 .vscode/
+
+# Project report (not for GitHub)
+FYP1-FinalReport-F26-111-MeetMind.pdf

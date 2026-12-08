@@ -1,0 +1,16 @@
+# Follow-up drafts must pass these rules before explicit approval.
+# See ARTIFACTS.md for every supported rule. Unknown rules fail closed.
+allow channel email
+allow channel jira
+require approved_commitment
+require explicit_recipients
+require human_approval
+# Optional examples:
+# allow domain company.example
+# deny domain competitor.example
+# internal domain company.example
+# max recipients 10
+# require approver organizer
+# require sender approver
+# require second_approver for external_domain
+# allow jira_project KAN
