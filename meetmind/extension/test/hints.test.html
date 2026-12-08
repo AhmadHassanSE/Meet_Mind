@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>hints_core tests</title>
-<!-- Open in Chrome, or run scripts/test-extension.ps1. Results are written to #results and <title>. -->
+<!-- Open in Chrome, or run test/run.ps1. Results are written to #results and <title>. -->
 <div id="fixture">
   <div role="region" aria-label="Captions">
     <div class="block"><img alt=""><div>Sara Khan</div><div><span>Send the</span> <span>report today</span></div></div>
@@ -24,9 +24,33 @@
 
   const region = H.findCaptionRegion(document);
   eq('region found', !!region, true);
-  eq('blocks parsed', H.parseCaptionBlocks(region), [
+  eq('legacy blocks parsed', H.readCaptions(document), [
     { name: 'Sara Khan', text: 'Send the report today' }, { name: 'You', text: 'Okay thanks' }]);
   eq('no region', H.findCaptionRegion(document.createElement('div')), null);
+
+  const nested = document.createElement('div');
+  nested.innerHTML = `<section role="region" aria-label="Sous-titres"><div class="scroller">
+    <div class="nMcdL"><div><img alt="Photo"><span class="NWpY1d">Sara <b>Khan</b></span></div>
+      <div class="ygicle"><span>Language</span> <span>matters here</span></div></div>
+    <div class="nMcdL"><span class="NWpY1d">You</span><div class="ygicle">Okay thanks</div></div>
+    <div class="nMcdL"><span class="NWpY1d">Incomplete</span></div>
+    <div class="nMcdL" hidden><span class="NWpY1d">Hidden</span><div class="ygicle">Ignore me</div></div>
+    </div></section><div aria-live="polite">Camera turned off</div>`;
+  eq('localized nested layout pairs each speaker with their own text', H.readCaptions(nested), [
+    { name: 'Sara Khan', text: 'Language matters here' }, { name: 'You', text: 'Okay thanks' }]);
+
+  const alternate = document.createElement('div');
+  alternate.innerHTML = `<div jsname="tgaKEf"><div><div jsname="YSxPC"><span jsname="r4nke">Ali</span>
+    <div jsname="bVV8Bd">One more thing</div></div></div></div>`;
+  eq('alternate Meet markers', H.readCaptions(alternate), [{ name: 'Ali', text: 'One more thing' }]);
+  alternate.querySelector('[jsname="bVV8Bd"]').remove();
+  eq('partial caption is ignored', H.readCaptions(alternate), []);
+  alternate.innerHTML = '<div jsname="dsyhDe"><section role="region"><div class="nMcdL">' +
+    '<div><span class="KcIKyf">Ali</span></div><div class="VbkSUe">First turn</div></div>' +
+    '<div class="nMcdL"><div><img alt="">Sara</div><div>Second turn</div></div></section></div>';
+  eq('caption side panel found', H.findCaptionRegion(alternate), alternate.querySelector('section'));
+  eq('alternate fields and unmarked fields', H.readCaptions(alternate), [
+    { name: 'Ali', text: 'First turn' }, { name: 'Sara', text: 'Second turn' }]);
 
   const tracker = new H.SpeakerTracker(1000);
   const sara = (text) => ({ name: 'Sara', text });
@@ -41,6 +65,46 @@
   eq('overlap then one stops', tracker.update([sara('A more'), { name: 'Ali', text: 'B' }], 8800), []);
   eq('flush closes everyone', tracker.flush(9000).map((e) => e.speaker + e.active).sort(), ['Alifalse', 'Sarafalse']);
 
-  document.getElementById('results').textContent = failures.length ? 'FAIL\n' + failures.join('\n') : 'PASS';
-  document.title = failures.length ? 'FAIL' : 'PASS';
+  const rolling = new H.SpeakerTracker(1000, [sara('Before recording')]);
+  eq('existing captions at start are ignored', rolling.update([sara('Before recording')], 0), []);
+  eq('new row starts a turn', rolling.update([sara('Before recording'), sara('Now')], 200), [
+    { t: 200, speaker: 'Sara', active: true }]);
+  eq('an older row does not keep a turn active', rolling.update([sara('Before recording'), sara('Now')], 1400), [
+    { t: 1200, speaker: 'Sara', active: false }]);
+  eq('old silence stays closed', rolling.update([sara('Before recording'), sara('Now')], 1600), []);
+  eq('removing a newer row does not reactivate caption history', rolling.update([sara('Before recording')], 1700), []);
+
+  // Run the content script against the fixture and capture the actual runtime message payload.
+  const sent = [];
+  let receive;
+  globalThis.chrome = { runtime: {
+    onMessage: { addListener: (listener) => { receive = listener; } },
+    sendMessage: (message) => { sent.push(message); return Promise.resolve({ ok: true }); },
+  } };
+</script>
+<script src="../content.js"></script>
+<script>
+  (async () => {
+    const button = document.createElement('button');
+    button.setAttribute('data-tooltip', 'Turn on captions');
+    let clicks = 0;
+    button.addEventListener('click', () => { clicks++; });
+    document.body.appendChild(button);
+    receive({ target: 'content', type: 'check-reader' }, {}, result => eq('live reader names', result.names, ['Sara Khan', 'You']));
+    receive({ target: 'content', type: 'hints-start' }, {}, () => {});
+    eq('CC tooltip can turn on captions', clicks, 1);
+    eq('no hints from the pre-recording content', sent, []);
+    region.querySelector('.block div:nth-child(3)').textContent = 'A new spoken sentence';
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => receive({ target: 'content', type: 'hints-stop' }, {}, resolve));
+    eq('speaker events contain only name, timestamp and activity', sent.map(({ type, events }) => ({
+      type, events: events.map(({ t, ...event }) => ({ ...event, hasTimestamp: Number.isFinite(t) })),
+    })), [
+      { type: 'hints', events: [{ speaker: 'Sara Khan', active: true, hasTimestamp: true }] },
+      { type: 'hints', events: [{ speaker: 'Sara Khan', active: false, hasTimestamp: true }] },
+    ]);
+  })().catch((error) => failures.push(String(error))).finally(() => {
+    document.getElementById('results').textContent = failures.length ? 'FAIL\n' + failures.join('\n') : 'PASS';
+    document.title = failures.length ? 'FAIL' : 'PASS';
+  });
 </script>

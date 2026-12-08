@@ -16,6 +16,11 @@ async function loadSettings() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const code = tab && tab.url ? meetingCode(tab.url) : '';
   $('title').value = code ? `Google Meet ${code} ${new Date().toISOString().slice(0, 10)}` : '';
+  if (code) {
+    const reader = await chrome.runtime.sendMessage({ type: 'check-reader', tabId: tab.id });
+    $('reader').textContent = reader?.error || (reader?.names?.length ?
+      'Names in Meet captions: ' + reader.names.join(', ') : 'Caption reader connected. Waiting for a named caption.');
+  }
 }
 
 function meetingCode(url) {
@@ -35,7 +40,11 @@ function render(current) {
   $('stop').hidden = !(current.state === 'recording');
   for (const id of ['title', 'self', 'backend', 'token']) $(id).disabled = busy;
   $('warning').textContent = current.warning || '';
-  if (current.state === 'recording') setStatus('Recording. Keep this Meet tab open; captions are switched on automatically.');
+  if (current.state === 'recording') {
+    const count = current.speakerCount || 0;
+    setStatus(count ? `Recording. ${count} ${count === 1 ? 'speaker' : 'speakers'} detected.` :
+      'Recording. Waiting for speaker names. Check that CC is on in Meet.');
+  }
   else if (current.state === 'starting') setStatus('Starting...');
   else if (current.state === 'processing') setStatus(`${current.message || 'Processing'}${current.progress ? ` (${current.progress}%)` : ''}`);
   else if (current.state === 'done') setStatus('Done. Open MeetMind to see the meeting.');

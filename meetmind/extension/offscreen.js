@@ -35,7 +35,8 @@ async function start(config) {
   if (state) throw new Error('A capture is already running');
   backendUrl = config.backend;
   accessToken = config.token;
-  state = { ...config, queue: [], seq: 0, hints: [], uploading: false, stopping: false, sessionId: null, failed: false };
+  state = { ...config, queue: [], seq: 0, hints: [], speakers: new Set(), uploading: false, stopping: false,
+    sessionId: null, failed: false };
   const tabStream = await navigator.mediaDevices.getUserMedia({
     audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: config.streamId } }, video: false });
   let micStream = null;
@@ -67,7 +68,7 @@ async function start(config) {
     try {
       const session = await api('/api/meet/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: config.title, meeting_code: config.meetingCode, self_name: config.selfName,
-                               started_at_ms: state.startedAt }) });
+                               started_at_ms: state.startedAt, input_language: 'en' }) });
       state.sessionId = session.id;
       state.hintTimer = setInterval(flushHints, HINT_FLUSH_MS);
       report({ state: 'recording', sessionId: session.id, startedAt: state.startedAt });
@@ -111,14 +112,13 @@ async function pump() {
   if (state === s && s.recorderStopped && !s.queue.length && !s.finishing) finish();
 }
 
-async function flushHints(final = false) {
-  if (!state || !state.sessionId || !state.hints.length) return;
-  while (state.hints.length) {
-    const batch = state.hints.slice(0, HINT_BATCH);
+async function uploadHints(s, final) {
+  while (state === s && s.hints.length) {
+    const batch = s.hints.slice(0, HINT_BATCH);
     try {
-      await api(`/api/meet/sessions/${state.sessionId}/hints`, { method: 'POST',
+      await api(`/api/meet/sessions/${s.sessionId}/hints`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: batch }) });
-      state.hints.splice(0, batch.length);
+      s.hints.splice(0, batch.length);
     } catch (error) {
       if (final) report({ warning: 'Some speaker hints could not be sent; those turns may be unlabelled.' });
       return; // keep for the next flush
@@ -126,12 +126,19 @@ async function flushHints(final = false) {
   }
 }
 
+function flushHints() {
+  const s = state;
+  if (!s?.sessionId || s.hintUpload || !s.hints.length) return;
+  s.hintUpload = uploadHints(s, false).finally(() => { s.hintUpload = null; });
+}
+
 async function finish() {
   const s = state;
   s.finishing = true;
   clearInterval(s.hintTimer);
   try {
-    await flushHints(true);
+    await s.hintUpload;
+    await uploadHints(s, true);
     report({ state: 'processing', message: 'Uploading finished, starting transcription' });
     const job = await api(`/api/meet/sessions/${s.sessionId}/finish`, { method: 'POST' });
     for (;;) {
@@ -193,7 +200,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       return true;
     }
     if (message.type === 'stop') stop();
-  } else if (message.type === 'hints' && state && !state.failed && message.events) {
+  }
+  if (message.target === 'offscreen' && message.type === 'speaker-events' && !sender.tab &&
+    state && !state.failed && message.tabId === state.tabId &&
+    Array.isArray(message.events)) {
     state.hints.push(...message.events);
+    const previousCount = state.speakers.size;
+    for (const event of message.events) if (event.active) state.speakers.add(event.speaker);
+    if (state.speakers.size !== previousCount) report({ speakerCount: state.speakers.size });
+    respond({ ok: true });
   }
 });

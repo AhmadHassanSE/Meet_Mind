@@ -1,12 +1,16 @@
 // Runs on meet.google.com. While a capture is active it turns the live captions into speaker
-// hints and sends them to the extension; it never reads or sends caption text.
+// hints and sends them to the extension. Caption text is compared locally and never sent.
 (function () {
+  if (globalThis.meetMindReaderInstalled) return;
+  globalThis.meetMindReaderInstalled = true;
   const S = globalThis.MeetMindSelectors;
   const H = globalThis.MeetMindHints;
   let timer = null;
   let tracker = null;
+  let observedRegion = null;
   let banner = null;
   let captionsTried = false;
+  const observer = new MutationObserver(() => { if (tracker) sample(); });
 
   function showBanner(on) {
     if (!on) {
@@ -25,8 +29,9 @@
 
   function enableCaptions() {
     if (captionsTried) return;
-    for (const button of document.querySelectorAll('button[aria-label]')) {
-      if (S.captionToggleOn.test(button.getAttribute('aria-label'))) {
+    for (const button of document.querySelectorAll(S.captionButton)) {
+      if ([button.getAttribute('aria-label'), button.getAttribute('data-tooltip')]
+        .some((label) => label && S.captionToggleOn.test(label.trim()))) {
         captionsTried = true;
         button.click();
         return;
@@ -35,36 +40,62 @@
   }
 
   function send(events) {
-    if (events.length) chrome.runtime.sendMessage({ type: 'hints', events }).catch(() => {});
+    if (events.length) return chrome.runtime.sendMessage({ type: 'hints', events }).catch(() => {});
+  }
+
+  function sample() {
+    const blocks = H.readCaptions(document);
+    const events = tracker.update(blocks, Date.now());
+    const latest = events.filter((event) => event.active).at(-1);
+    if (latest && banner) banner.textContent = 'MeetMind is recording · Last caption speaker: ' + latest.speaker;
+    return send(events);
   }
 
   function tick() {
-    enableCaptions();
+    if (!captionsTried) enableCaptions();
     const region = H.findCaptionRegion(document);
-    if (!region) return;
-    send(tracker.update(H.parseCaptionBlocks(region), Date.now()));
+    if (region !== observedRegion) {
+      observer.disconnect();
+      observedRegion = region;
+      if (region) observer.observe(region, { childList: true, characterData: true, subtree: true });
+    }
+    sample();
   }
 
   function start() {
     if (timer) return;
-    tracker = new H.SpeakerTracker();
+    tracker = new H.SpeakerTracker(S.holdMs, H.readCaptions(document));
     captionsTried = false;
     timer = setInterval(tick, S.pollMs);
     showBanner(true);
+    tick();
   }
 
-  function stop() {
+  async function stop() {
     if (!timer) return;
     clearInterval(timer);
+    observer.disconnect();
+    observedRegion = null;
     timer = null;
-    send(tracker.flush(Date.now()));
+    const events = tracker.flush(Date.now());
+    tracker = null;
     showBanner(false);
+    await send(events);
   }
 
-  chrome.runtime.onMessage.addListener((message) => {
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message && message.target === 'content') {
-      if (message.type === 'hints-start') start();
-      if (message.type === 'hints-stop') stop();
+      if (message.type === 'check-reader') {
+        respond({ names: [...new Set(H.readCaptions(document).map((block) => block.name))] });
+      }
+      if (message.type === 'hints-start') {
+        start();
+        respond({ ok: true });
+      }
+      if (message.type === 'hints-stop') {
+        stop().then(() => respond({ ok: true }));
+        return true;
+      }
     }
   });
 })();

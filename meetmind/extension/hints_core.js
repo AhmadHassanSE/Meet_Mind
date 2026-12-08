@@ -2,85 +2,110 @@
 (function () {
   const S = globalThis.MeetMindSelectors;
 
+  function clean(value) {
+    return value.replace(/\s+/g, ' ').trim();
+  }
+
   function leafTexts(node) {
     const texts = [];
-    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const walker = node.ownerDocument.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     let current;
     while ((current = walker.nextNode())) {
-      const value = current.nodeValue.replace(/\s+/g, ' ').trim();
-      if (value) texts.push({ value, parent: current.parentElement });
+      const value = clean(current.nodeValue);
+      if (value && !current.parentElement.closest(S.ignoredCaptionElements)) texts.push(value);
     }
     return texts;
   }
 
-  // A caption block is a child of the region holding a speaker name followed by what they said.
-  // Structure heuristic: first text leaf = speaker name, remaining leaves = spoken text.
+  // Meet can wrap the caption rows in a scrolling container or localize its region label.
+  // Match both fields inside the same row before falling back to the labelled region.
+  function readCaptions(root) {
+    const blocks = [];
+    for (const row of root.querySelectorAll(S.captionRow)) {
+      if (row.closest(S.ignoredCaptionElements)) continue;
+      if (row.querySelector(S.captionRow)) continue;
+      const speaker = row.querySelector(S.captionSpeaker) || row.firstElementChild;
+      const caption = row.querySelector(S.captionText) || row.lastElementChild;
+      if (!speaker || !caption || speaker.contains(caption) || caption.contains(speaker)) continue;
+      if (speaker?.closest(S.captionRow) !== row || caption?.closest(S.captionRow) !== row) continue;
+      const name = clean(speaker.textContent);
+      const text = clean(caption.textContent);
+      if (name && name.length <= 80 && text) blocks.push({ name, text });
+    }
+    return blocks.length ? blocks : parseCaptionBlocks(findCaptionRegion(root));
+  }
+
+  // Older layouts have a speaker header followed by a caption, directly under the region.
   function parseCaptionBlocks(region) {
     const blocks = [];
-    for (const child of region.children) {
-      const texts = leafTexts(child).filter((item) => !S.captionNoise.test(item.value));
-      if (texts.length < 2) continue;
-      const name = texts[0].value;
-      const text = texts.slice(1).map((item) => item.value).join(' ');
-      if (name.length > 80 || !text) continue;
-      blocks.push({ name, text });
+    for (const row of region?.children || []) {
+      if (row.matches(`button, [role="button"], ${S.captionRow}`) || row.querySelector(S.captionRow)) continue;
+      const fields = [...row.children].map(leafTexts).filter((parts) => parts.length);
+      if (fields.length !== 2 || fields[0].length !== 1) continue;
+      const name = fields[0][0];
+      if (name.length <= 80 && !S.captionNoise.test(name)) blocks.push({ name, text: fields[1].join(' ') });
     }
     return blocks;
   }
 
   function findCaptionRegion(root) {
     for (const selector of S.captionRegion) {
-      const found = root.querySelector(selector);
-      if (found) return found;
+      for (const found of root.querySelectorAll(selector)) {
+        if (!found.closest(S.ignoredCaptionElements)) return found;
+      }
     }
     return null;
+  }
+
+  function textsBySpeaker(blocks) {
+    const snapshot = new Map();
+    for (const { name, text } of blocks) {
+      if (!snapshot.has(name)) snapshot.set(name, []);
+      snapshot.get(name).push(text);
+    }
+    return snapshot;
   }
 
   // Turns successive caption snapshots into {t, speaker, active} events. A speaker is active
   // while their caption text keeps changing and for holdMs afterwards.
   class SpeakerTracker {
-    constructor(holdMs = S.holdMs) {
+    constructor(holdMs = S.holdMs, initialBlocks = []) {
       this.holdMs = holdMs;
-      this.lastText = new Map();
-      this.lastChange = new Map();
-      this.active = new Set();
+      this.lastText = textsBySpeaker(initialBlocks);
+      this.active = new Map();
     }
 
     update(blocks, now) {
       const events = [];
-      const present = new Set();
-      for (const { name, text } of blocks) {
-        present.add(name);
-        if (this.lastText.get(name) !== text) {
-          this.lastText.set(name, text);
-          this.lastChange.set(name, now);
+      // Meet can keep older captions from the same speaker on screen. Use the newest row.
+      const present = textsBySpeaker(blocks);
+      for (const [name, changed] of this.active) {
+        if (!present.has(name) || now > changed + this.holdMs) {
+          this.active.delete(name);
+          events.push({ t: Math.min(now, changed + this.holdMs), speaker: name, active: false });
+        }
+      }
+      for (const [name, texts] of present) {
+        if (!this.lastText.get(name)?.includes(texts[texts.length - 1])) {
           if (!this.active.has(name)) {
-            this.active.add(name);
             events.push({ t: now, speaker: name, active: true });
           }
+          this.active.set(name, now);
         }
       }
-      for (const name of [...this.active]) {
-        const changed = this.lastChange.get(name);
-        if (!present.has(name)) {
-          this.active.delete(name);
-          this.lastText.delete(name);
-          events.push({ t: Math.min(now, changed + this.holdMs), speaker: name, active: false });
-        } else if (now - changed > this.holdMs) {
-          this.active.delete(name);
-          events.push({ t: changed + this.holdMs, speaker: name, active: false });
-        }
-      }
+      this.lastText = present;
       return events;
     }
 
     flush(now) {
-      const events = [...this.active].map((name) => ({ t: now, speaker: name, active: false }));
+      const events = [...this.active].map(([name, changed]) => ({
+        t: Math.min(now, changed + this.holdMs), speaker: name, active: false,
+      }));
       this.active.clear();
       this.lastText.clear();
       return events;
     }
   }
 
-  globalThis.MeetMindHints = { parseCaptionBlocks, findCaptionRegion, SpeakerTracker };
+  globalThis.MeetMindHints = { readCaptions, findCaptionRegion, SpeakerTracker };
 })();
